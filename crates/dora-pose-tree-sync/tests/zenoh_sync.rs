@@ -692,3 +692,203 @@ async fn test_dora_tf_zenoh_bridge_cli_e2e() {
     let _ = fs::remove_file(&robot_yaml);
     let _ = fs::remove_file(&frames_yaml);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_zenoh_concurrent_static_and_remove_same_edge_no_stale_cache() {
+    let endpoint = free_tcp_endpoint();
+    let robot_id = "concurrent_static".to_string();
+
+    let pub_a = Arc::new(
+        ZenohTfPublisher::builder(ZenohTfConfig {
+            robot_id: robot_id.clone(),
+            endpoints: vec![endpoint.clone()],
+            multicast: false,
+        })
+        .listen(true)
+        .accept_remote_static_updates(true)
+        .build()
+        .await
+        .unwrap(),
+    );
+
+    pub_a.publish_manifest("ee_link", "ee_link").await.unwrap();
+    pub_a
+        .publish_manifest("wrist_d405_link", "wrist_d405_link")
+        .await
+        .unwrap();
+
+    // Storm 1: race concurrent forward/reversed publish_static, publish_manifest, and
+    // publish_remove on the exact same edge without any trailing fixup call.
+    let mut handles = Vec::new();
+    for worker in 0..8usize {
+        let p = pub_a.clone();
+        handles.push(tokio::spawn(async move {
+            for iter in 0..12usize {
+                let x = 0.01 * ((worker * 12 + iter + 1) as f64);
+                let pose = Pose3::from_xyz_rpy([x, -0.02, 0.05], [0.0, 0.05, 0.1]).unwrap();
+                match (worker + iter) % 4 {
+                    0 | 1 => p
+                        .publish_static("ee_link", "wrist_d405_link", pose)
+                        .await
+                        .unwrap(),
+                    2 => p
+                        .publish_static("wrist_d405_link", "ee_link", pose.inverse())
+                        .await
+                        .unwrap(),
+                    _ => {
+                        p.publish_manifest("ee_link", "ee_link").await.unwrap();
+                        p.publish_remove("ee_link", "wrist_d405_link")
+                            .await
+                            .unwrap();
+                    }
+                }
+            }
+        }));
+    }
+    for h in handles {
+        h.await.unwrap();
+    }
+
+    // Verify internal slot state matches what a brand-new late-joining subscriber observes.
+    let cached_after_storm = pub_a.cached_static_pose("ee_link", "wrist_d405_link").await;
+    let sub1_tree = Arc::new(PoseTree::new(PoseTreeConfig::default()));
+    let sub1 = ZenohTfSubscriber::new(
+        ZenohTfConfig {
+            robot_id: robot_id.clone(),
+            endpoints: vec![endpoint.clone()],
+            multicast: false,
+        },
+        sub1_tree.clone(),
+    )
+    .await
+    .unwrap();
+
+    wait_until(Duration::from_secs(5), || {
+        sub1_tree.find_frame("ee_link").is_some()
+            && sub1_tree.find_frame("wrist_d405_link").is_some()
+    })
+    .await;
+    let s1_ee = sub1_tree.find_frame("ee_link").unwrap();
+    let s1_wrist = sub1_tree.find_frame("wrist_d405_link").unwrap();
+
+    match cached_after_storm {
+        Some(expected) => {
+            wait_until(Duration::from_secs(5), || {
+                sub1_tree.get_latest(s1_ee, s1_wrist).is_ok()
+            })
+            .await;
+            assert_pose_close(
+                &sub1_tree.get_latest(s1_ee, s1_wrist).unwrap(),
+                &expected,
+                1e-12,
+            );
+        }
+        None => {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(
+                sub1_tree.get_latest(s1_ee, s1_wrist),
+                Err(PoseTreeError::DisconnectedFrames)
+            );
+        }
+    }
+    sub1.close().await.unwrap();
+
+    // Storm 2: concurrent updates followed by an explicit publish_remove must never resurrect.
+    let mut handles = Vec::new();
+    for worker in 0..4usize {
+        let p = pub_a.clone();
+        handles.push(tokio::spawn(async move {
+            for iter in 0..8usize {
+                let pose =
+                    Pose3::from_xyz_rpy([0.2 + 0.01 * (iter as f64), 0.0, 0.0], [0.0, 0.0, 0.0])
+                        .unwrap();
+                if (worker + iter) % 2 == 0 {
+                    p.publish_static("ee_link", "wrist_d405_link", pose)
+                        .await
+                        .unwrap();
+                } else {
+                    p.publish_remove("ee_link", "wrist_d405_link")
+                        .await
+                        .unwrap();
+                }
+            }
+        }));
+    }
+    for h in handles {
+        h.await.unwrap();
+    }
+    pub_a
+        .publish_remove("ee_link", "wrist_d405_link")
+        .await
+        .unwrap();
+    assert_eq!(pub_a.cached_static_edge_count().await, 0);
+
+    let sub2_tree = Arc::new(PoseTree::new(PoseTreeConfig::default()));
+    let sub2 = ZenohTfSubscriber::new(
+        ZenohTfConfig {
+            robot_id: robot_id.clone(),
+            endpoints: vec![endpoint.clone()],
+            multicast: false,
+        },
+        sub2_tree.clone(),
+    )
+    .await
+    .unwrap();
+    wait_until(Duration::from_secs(5), || {
+        sub2_tree.find_frame("ee_link").is_some()
+            && sub2_tree.find_frame("wrist_d405_link").is_some()
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let s2_ee = sub2_tree.find_frame("ee_link").unwrap();
+    let s2_wrist = sub2_tree.find_frame("wrist_d405_link").unwrap();
+    assert_eq!(
+        sub2_tree.get_latest(s2_ee, s2_wrist),
+        Err(PoseTreeError::DisconnectedFrames)
+    );
+    sub2.close().await.unwrap();
+
+    // Storm 3: concurrent updates ending with a definitive final_pose must serve final_pose.
+    let final_pose = Pose3::from_xyz_rpy([0.99, 0.11, -0.22], [0.1, -0.2, 0.3]).unwrap();
+    pub_a
+        .publish_static("ee_link", "wrist_d405_link", final_pose)
+        .await
+        .unwrap();
+    assert_eq!(pub_a.cached_static_edge_count().await, 1);
+
+    let sub3_tree = Arc::new(PoseTree::new(PoseTreeConfig::default()));
+    let sub3 = ZenohTfSubscriber::new(
+        ZenohTfConfig {
+            robot_id,
+            endpoints: vec![endpoint],
+            multicast: false,
+        },
+        sub3_tree.clone(),
+    )
+    .await
+    .unwrap();
+    wait_until(Duration::from_secs(5), || {
+        let Some(ee) = sub3_tree.find_frame("ee_link") else {
+            return false;
+        };
+        let Some(w) = sub3_tree.find_frame("wrist_d405_link") else {
+            return false;
+        };
+        sub3_tree.get_latest(ee, w).is_ok()
+    })
+    .await;
+    let s3_ee = sub3_tree.find_frame("ee_link").unwrap();
+    let s3_wrist = sub3_tree.find_frame("wrist_d405_link").unwrap();
+    assert_pose_close(
+        &sub3_tree.get_latest(s3_ee, s3_wrist).unwrap(),
+        &final_pose,
+        1e-12,
+    );
+    sub3.close().await.unwrap();
+
+    Arc::try_unwrap(pub_a)
+        .expect("no lingering pub_a arcs")
+        .close()
+        .await
+        .unwrap();
+}

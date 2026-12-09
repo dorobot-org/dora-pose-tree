@@ -393,6 +393,7 @@ fn is_authority_mirror_sample(sample: &Sample) -> bool {
 }
 
 struct CachedStaticEntry {
+    directed_key: (u64, u64),
     publisher: Arc<AdvancedPublisher<'static>>,
     pose: Pose3,
 }
@@ -402,63 +403,149 @@ struct CachedManifestEntry {
     name: String,
 }
 
-async fn upsert_static_publisher(
+type StaticEdgeSlot = Arc<AsyncMutex<Option<CachedStaticEntry>>>;
+type StaticEdgesMap = Arc<AsyncMutex<HashMap<(u64, u64), StaticEdgeSlot>>>;
+type ManifestSlot = Arc<AsyncMutex<Option<CachedManifestEntry>>>;
+type ManifestEntriesMap = Arc<AsyncMutex<HashMap<u64, ManifestSlot>>>;
+
+const fn canonical_edge_key(a: u64, b: u64) -> (u64, u64) {
+    if a <= b {
+        (a, b)
+    } else {
+        (b, a)
+    }
+}
+
+async fn get_or_create_static_slot(
+    static_entries: &StaticEdgesMap,
+    a: FrameKey,
+    b: FrameKey,
+) -> StaticEdgeSlot {
+    let key = canonical_edge_key(a.0, b.0);
+    let mut map = static_entries.lock().await;
+    map.entry(key)
+        .or_insert_with(|| Arc::new(AsyncMutex::new(None)))
+        .clone()
+}
+
+async fn get_or_create_manifest_slot(
+    manifest_entries: &ManifestEntriesMap,
+    key: FrameKey,
+) -> ManifestSlot {
+    let mut map = manifest_entries.lock().await;
+    map.entry(key.0)
+        .or_insert_with(|| Arc::new(AsyncMutex::new(None)))
+        .clone()
+}
+
+#[derive(Clone, Copy)]
+enum PublishOrigin {
+    Direct,
+    AuthorityMirror,
+}
+
+impl PublishOrigin {
+    const fn skip_if_unchanged(self) -> bool {
+        matches!(self, Self::AuthorityMirror)
+    }
+
+    const fn attachment(self) -> Option<&'static [u8]> {
+        match self {
+            Self::Direct => None,
+            Self::AuthorityMirror => Some(AUTHORITY_MIRROR_ATTACHMENT),
+        }
+    }
+}
+
+async fn publish_static_serialized(
     session: &Session,
     robot_id: &str,
-    static_entries: &AsyncMutex<HashMap<(u64, u64), CachedStaticEntry>>,
+    static_entries: &StaticEdgesMap,
     parent_key: FrameKey,
     child_key: FrameKey,
     pose: Pose3,
-    skip_if_unchanged: bool,
-) -> Result<Option<Arc<AdvancedPublisher<'static>>>, ZenohTfError> {
-    let mut map = static_entries.lock().await;
-    map.remove(&(child_key.0, parent_key.0));
-    if let Some(existing) = map.get_mut(&(parent_key.0, child_key.0)) {
-        if skip_if_unchanged && poses_bit_equal(&existing.pose, &pose) {
-            return Ok(None);
+    origin: PublishOrigin,
+) -> Result<bool, ZenohTfError> {
+    let buf = encode_single_static_packet(parent_key, child_key, pose)?;
+    let slot = get_or_create_static_slot(static_entries, parent_key, child_key).await;
+    let mut guard = slot.lock().await;
+
+    let directed = (parent_key.0, child_key.0);
+    if origin.skip_if_unchanged() {
+        if let Some(existing) = guard.as_ref() {
+            if (existing.directed_key == directed && poses_bit_equal(&existing.pose, &pose))
+                || (existing.directed_key == (child_key.0, parent_key.0)
+                    && poses_bit_equal(&existing.pose, &pose.inverse()))
+            {
+                return Ok(false);
+            }
         }
-        existing.pose = pose;
-        return Ok(Some(existing.publisher.clone()));
     }
-    let ke = static_edge_key_expr(robot_id, parent_key, child_key);
-    let publ = declare_cached_advanced_publisher(session, ke).await?;
-    map.insert(
-        (parent_key.0, child_key.0),
-        CachedStaticEntry {
-            publisher: publ.clone(),
-            pose,
-        },
-    );
-    Ok(Some(publ))
+
+    let publisher = match guard.as_ref() {
+        Some(existing) if existing.directed_key == directed => existing.publisher.clone(),
+        _ => {
+            // Drop any reversed-direction AdvancedPublisher before declaring the new keyexpr.
+            *guard = None;
+            let ke = static_edge_key_expr(robot_id, parent_key, child_key);
+            declare_cached_advanced_publisher(session, ke).await?
+        }
+    };
+
+    let mut put = publisher.put(buf.as_slice());
+    if let Some(att) = origin.attachment() {
+        put = put.attachment(att);
+    }
+    put.await?;
+
+    *guard = Some(CachedStaticEntry {
+        directed_key: directed,
+        publisher,
+        pose,
+    });
+    Ok(true)
 }
 
-async fn upsert_manifest_publisher(
+async fn publish_manifest_serialized(
     session: &Session,
     robot_id: &str,
-    manifest_entries: &AsyncMutex<HashMap<u64, CachedManifestEntry>>,
+    manifest_entries: &ManifestEntriesMap,
     key: FrameKey,
     name: &str,
-    skip_if_unchanged: bool,
-) -> Result<Option<Arc<AdvancedPublisher<'static>>>, ZenohTfError> {
-    let mut map = manifest_entries.lock().await;
-    if let Some(existing) = map.get_mut(&key.0) {
-        if skip_if_unchanged && existing.name == name {
-            return Ok(None);
+    entry: TfFrameEntry,
+    origin: PublishOrigin,
+) -> Result<bool, ZenohTfError> {
+    let buf = encode_single_manifest_packet(entry)?;
+    let slot = get_or_create_manifest_slot(manifest_entries, key).await;
+    let mut guard = slot.lock().await;
+
+    if origin.skip_if_unchanged() {
+        if let Some(existing) = guard.as_ref() {
+            if existing.name == name {
+                return Ok(false);
+            }
         }
-        existing.name.clear();
-        existing.name.push_str(name);
-        return Ok(Some(existing.publisher.clone()));
     }
-    let ke = manifest_key_expr(robot_id, key);
-    let publ = declare_cached_advanced_publisher(session, ke).await?;
-    map.insert(
-        key.0,
-        CachedManifestEntry {
-            publisher: publ.clone(),
-            name: name.to_string(),
-        },
-    );
-    Ok(Some(publ))
+
+    let publisher = match guard.as_ref() {
+        Some(existing) => existing.publisher.clone(),
+        None => {
+            let ke = manifest_key_expr(robot_id, key);
+            declare_cached_advanced_publisher(session, ke).await?
+        }
+    };
+
+    let mut put = publisher.put(buf.as_slice());
+    if let Some(att) = origin.attachment() {
+        put = put.attachment(att);
+    }
+    put.await?;
+
+    *guard = Some(CachedManifestEntry {
+        publisher,
+        name: name.to_string(),
+    });
+    Ok(true)
 }
 
 /// Builder for [`ZenohTfPublisher`].
@@ -537,8 +624,8 @@ pub struct ZenohTfPublisher {
     dynamic_pub: Publisher<'static>,
     remove_pub: Publisher<'static>,
     dynamic_scratch: AsyncMutex<Vec<u8>>,
-    static_entries: Arc<AsyncMutex<HashMap<(u64, u64), CachedStaticEntry>>>,
-    manifest_entries: Arc<AsyncMutex<HashMap<u64, CachedManifestEntry>>>,
+    static_entries: StaticEdgesMap,
+    manifest_entries: ManifestEntriesMap,
     mirrored_static_updates: Arc<AtomicU64>,
     shutdown_tx: Option<watch::Sender<bool>>,
     authority_task: Option<JoinHandle<()>>,
@@ -678,7 +765,35 @@ impl ZenohTfPublisher {
 
     /// Number of static edge caches currently hosted by this publisher.
     pub async fn cached_static_edge_count(&self) -> usize {
-        self.static_entries.lock().await.len()
+        let slots: Vec<StaticEdgeSlot> =
+            self.static_entries.lock().await.values().cloned().collect();
+        let mut count = 0usize;
+        for slot in slots {
+            if slot.lock().await.is_some() {
+                count += 1;
+            }
+        }
+        count
+    }
+
+    /// Returns the currently cached static pose `T_parent_child` hosted by this publisher,
+    /// automatically inverting if the edge is cached in reverse direction.
+    pub async fn cached_static_pose(
+        &self,
+        parent: impl IntoFrameKey,
+        child: impl IntoFrameKey,
+    ) -> Option<Pose3> {
+        let parent_key = parent.into_frame_key();
+        let child_key = child.into_frame_key();
+        let key = canonical_edge_key(parent_key.0, child_key.0);
+        let slot = self.static_entries.lock().await.get(&key).cloned()?;
+        let guard = slot.lock().await;
+        let entry = guard.as_ref()?;
+        if entry.directed_key == (parent_key.0, child_key.0) {
+            Some(entry.pose)
+        } else {
+            Some(entry.pose.inverse())
+        }
     }
 
     /// Waits up to `timeout` until this session observes at least one connected peer or router.
@@ -738,20 +853,16 @@ impl ZenohTfPublisher {
             )));
         }
 
-        let buf = encode_single_static_packet(parent_key, child_key, pose)?;
-        if let Some(publisher) = upsert_static_publisher(
+        publish_static_serialized(
             &self.session,
             &self.robot_id,
             &self.static_entries,
             parent_key,
             child_key,
             pose,
-            false,
+            PublishOrigin::Direct,
         )
-        .await?
-        {
-            publisher.put(buf.as_slice()).await?;
-        }
+        .await?;
         Ok(())
     }
 
@@ -764,20 +875,17 @@ impl ZenohTfPublisher {
     ) -> Result<(), ZenohTfError> {
         let key = key.into_frame_key();
         let entry = TfFrameEntry::from_key_and_name(key, name)?;
-        let buf = encode_single_manifest_packet(entry)?;
 
-        if let Some(publisher) = upsert_manifest_publisher(
+        publish_manifest_serialized(
             &self.session,
             &self.robot_id,
             &self.manifest_entries,
             key,
             name,
-            false,
+            entry,
+            PublishOrigin::Direct,
         )
-        .await?
-        {
-            publisher.put(buf.as_slice()).await?;
-        }
+        .await?;
         Ok(())
     }
 
@@ -811,12 +919,9 @@ impl ZenohTfPublisher {
         let written = encode_remove_batch(&[removal], &mut buf)?;
         debug_assert_eq!(written, SINGLE_REMOVE_PACKET_BYTES);
 
-        {
-            let mut map = self.static_entries.lock().await;
-            map.remove(&(parent_key.0, child_key.0));
-            map.remove(&(child_key.0, parent_key.0));
-        }
-
+        let slot = get_or_create_static_slot(&self.static_entries, parent_key, child_key).await;
+        let mut guard = slot.lock().await;
+        *guard = None;
         self.remove_pub.put(&buf[..written]).await?;
         Ok(())
     }
@@ -852,7 +957,7 @@ impl Drop for ZenohTfPublisher {
 async fn handle_remote_manifest_sample(
     session: &Session,
     robot_id: &str,
-    manifest_entries: &AsyncMutex<HashMap<u64, CachedManifestEntry>>,
+    manifest_entries: &ManifestEntriesMap,
     sample: Sample,
 ) {
     if sample.kind() != SampleKind::Put || is_authority_mirror_sample(&sample) {
@@ -870,24 +975,23 @@ async fn handle_remote_manifest_sample(
         if FrameKey::from_name(name) != key || name.is_empty() || name.as_bytes().contains(&0) {
             continue;
         }
-        let Ok(buf) = encode_single_manifest_packet(entry) else {
-            continue;
-        };
-        if let Ok(Some(publ)) =
-            upsert_manifest_publisher(session, robot_id, manifest_entries, key, name, true).await
-        {
-            let _ = publ
-                .put(buf.as_slice())
-                .attachment(AUTHORITY_MIRROR_ATTACHMENT)
-                .await;
-        }
+        let _ = publish_manifest_serialized(
+            session,
+            robot_id,
+            manifest_entries,
+            key,
+            name,
+            entry,
+            PublishOrigin::AuthorityMirror,
+        )
+        .await;
     }
 }
 
 async fn handle_remote_static_sample(
     session: &Session,
     robot_id: &str,
-    static_entries: &AsyncMutex<HashMap<(u64, u64), CachedStaticEntry>>,
+    static_entries: &StaticEdgesMap,
     mirrored_static_updates: &AtomicU64,
     sample: Sample,
 ) {
@@ -907,36 +1011,23 @@ async fn handle_remote_static_sample(
         };
         let parent_key = FrameKey(s.parent_key);
         let child_key = FrameKey(s.child_key);
-        let Ok(buf) = encode_single_static_packet(parent_key, child_key, pose) else {
-            continue;
-        };
-        if let Ok(Some(publ)) = upsert_static_publisher(
+        if let Ok(true) = publish_static_serialized(
             session,
             robot_id,
             static_entries,
             parent_key,
             child_key,
             pose,
-            true,
+            PublishOrigin::AuthorityMirror,
         )
         .await
         {
-            if publ
-                .put(buf.as_slice())
-                .attachment(AUTHORITY_MIRROR_ATTACHMENT)
-                .await
-                .is_ok()
-            {
-                mirrored_static_updates.fetch_add(1, Ordering::Release);
-            }
+            mirrored_static_updates.fetch_add(1, Ordering::Release);
         }
     }
 }
 
-async fn handle_remote_remove_sample(
-    static_entries: &AsyncMutex<HashMap<(u64, u64), CachedStaticEntry>>,
-    sample: Sample,
-) {
+async fn handle_remote_remove_sample(static_entries: &StaticEdgesMap, sample: Sample) {
     if sample.kind() != SampleKind::Put {
         return;
     }
@@ -944,10 +1035,15 @@ async fn handle_remote_remove_sample(
     let Ok(removals) = decode_remove_batch(&raw) else {
         return;
     };
-    let mut map = static_entries.lock().await;
     for rem in removals.iter() {
-        map.remove(&(rem.parent_key, rem.child_key));
-        map.remove(&(rem.child_key, rem.parent_key));
+        let key = canonical_edge_key(rem.parent_key, rem.child_key);
+        let slot = {
+            let map = static_entries.lock().await;
+            map.get(&key).cloned()
+        };
+        if let Some(slot) = slot {
+            *slot.lock().await = None;
+        }
     }
 }
 
@@ -955,8 +1051,8 @@ async fn handle_remote_remove_sample(
 async fn run_static_authority_loop(
     session: Session,
     robot_id: String,
-    static_entries: Arc<AsyncMutex<HashMap<(u64, u64), CachedStaticEntry>>>,
-    manifest_entries: Arc<AsyncMutex<HashMap<u64, CachedManifestEntry>>>,
+    static_entries: StaticEdgesMap,
+    manifest_entries: ManifestEntriesMap,
     mirrored_static_updates: Arc<AtomicU64>,
     static_sub: AdvancedSubscriber<zenoh::handlers::FifoChannelHandler<Sample>>,
     manifest_sub: AdvancedSubscriber<zenoh::handlers::FifoChannelHandler<Sample>>,
@@ -964,10 +1060,12 @@ async fn run_static_authority_loop(
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
     loop {
+        if *shutdown_rx.borrow() {
+            break;
+        }
         tokio::select! {
-            biased;
-            _ = shutdown_rx.changed() => {
-                if *shutdown_rx.borrow() {
+            res = shutdown_rx.changed() => {
+                if res.is_err() || *shutdown_rx.borrow() {
                     break;
                 }
             }
@@ -1254,10 +1352,12 @@ async fn run_subscriber_loop(
     };
 
     loop {
+        if *shutdown_rx.borrow() {
+            break;
+        }
         tokio::select! {
-            biased;
-            _ = shutdown_rx.changed() => {
-                if *shutdown_rx.borrow() {
+            res = shutdown_rx.changed() => {
+                if res.is_err() || *shutdown_rx.borrow() {
                     break;
                 }
             }
