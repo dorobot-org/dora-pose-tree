@@ -1,0 +1,25 @@
+[package]
+name = "dora-pose-tree-sync"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Cross-process Dora wire buffer helpers and optional Zenoh 1.x TF replicator for dora-pose-tree"
+
+[features]
+default = []
+yaml = ["dora-pose-tree/yaml"]
+zenoh = ["dep:zenoh", "dep:zenoh-ext", "dep:tokio", "yaml"]
+
+[[bin]]
+name = "dora-tf-zenoh-bridge"
+path = "src/bin/dora_tf_zenoh_bridge.rs"
+required-features = ["zenoh"]
+
+[dependencies]
+dora-pose-tree = { path = "../dora-pose-tree", default-features = false }
+dora-pose-tree-wire = { path = "../dora-pose-tree-wire" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal"], optional = true }
+zenoh = { version = "1", optional = true }
+zenoh-ext = { version = "1", features = ["unstable"], optional = true }
