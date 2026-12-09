@@ -2,28 +2,209 @@
 
 Pure-Rust, zero-allocation, time-indexed SE(3) transform tree for the Dora robotics ecosystem.
 
-## Overview
+`dora-pose-tree` provides a ROS-free, C++/Eigen-free coordinate transform tree with exact nanosecond timestamp interpolation, versioned snapshots, static and dynamic edges, zero-copy `DPT1` binary wire transport, optional Zenoh `1.x` per-edge replication, C11/C++17 RAII bindings, and PyO3 `abi3-py310` Python/NumPy bindings.
 
-`dora-pose-tree` provides a ROS-free, C++/Eigen-free SE(3) coordinate transform tree with exact nanosecond timestamp interpolation, versioned snapshots, static and dynamic edges, and zero-copy binary wire transport (`DPT1`).
+## Architecture & Workspace Crates
+
+Every process embeds a lightweight, preallocated local `PoseTree` (~2.6 MiB default arena split across static and dynamic edge rings) and synchronizes updates across processes or boards via fixed-layout `#[repr(C)]` `bytemuck::Pod` `DPT1` binary packets:
+
+| Crate | Purpose |
+| --- | --- |
+| [`dora-pose-tree`](crates/dora-pose-tree) | Pure-Rust zero-alloc `PoseTree` core, SE(3) / SLERP math, `frames.yaml` & `dora-nav` `robot.yaml` loaders (`yaml` default feature) |
+| [`dora-pose-tree-wire`](crates/dora-pose-tree-wire) | Zero-copy `DPT1` binary wire protocol (`TfPacketHeader` 16 B, `TfWireSample` 80 B, `TfFrameEntry` 80 B, `TfRemoveEdge` 16 B) |
+| [`dora-pose-tree-sync`](crates/dora-pose-tree-sync) | Zero-dep Dora `TfPublisherBuffer` wire helpers + optional Zenoh `1.x` replicator & `dora-tf-zenoh-bridge` (`--features zenoh`) |
+| [`dora-pose-tree-c`](crates/dora-pose-tree-c) | C11 ABI (`cdylib`/`staticlib`), `cbindgen` header [`dora_pose_tree.h`](crates/dora-pose-tree-c/include/dora_pose_tree.h), header-only C++17 RAII wrapper [`dora_pose_tree.hpp`](crates/dora-pose-tree-c/include/dora_pose_tree.hpp), optional [`dora_pose_tree_eigen.hpp`](crates/dora-pose-tree-c/include/dora_pose_tree_eigen.hpp) |
+| [`dora-pose-tree-py`](crates/dora-pose-tree-py) | PyO3 `abi3-py310` Python module (`dora_pose_tree`) with zero-copy NumPy `(N, 3)` batch point transforms and buffer-protocol `apply_wire_bytes` |
+| [`tracer-b601-example`](examples/tracer_b601) | Tracer Mini + ReBot B601 + elevated mast D415 + dorsal wrist D405 end-to-end validation scenario |
+
+### Key Design Guarantees
+
+- **Zero runtime heap allocations:** `PoseTree::new()` preallocates the arena once; `find_or_create_frame`, `set`, `set_static`, `remove_edge`, `get`, `get_at_version`, `transform_points_f64`, and `apply_wire_bytes` execute with **0 heap allocations** (enforced in CI via custom `#[global_allocator]` tests).
+- **Undirected acyclic forest:** Cycles are rejected with `CycleDetected`; writing `(B, A)` after `(A, B)` automatically inverts and stores in the canonical slot.
+- **Fail-closed temporal bounds:** Default `default_max_extrapolation_ns = 0` rejects stale/future extrapolations unless a per-query or config tolerance is explicitly provided.
+- **Versioned snapshots:** `get_at_version` evaluates edges and samples strictly up to a snapshot version, remaining isolated across concurrent dynamic writes, static calibration hot-reloads, and `remove_edge` tombstones.
+- **Lean FFI boundaries:** Neither `dora-pose-tree-c` nor `dora-pose-tree-py` embeds Tokio or Zenoh; multi-board Zenoh replication runs in Rust (`dora-pose-tree-sync` / `dora-tf-zenoh-bridge`).
 
 ## Conventions
 
 - **Coordinate system:** Right-handed SE(3), SI meters and radians.
-- **Quaternion order:** `[x, y, z, w]` (`f64`).
-- **Euler RPY order:** `R = Rz(yaw) · Ry(pitch) · Rx(roll)` (`rpy = [roll, pitch, yaw]`).
-- **Optical frame helper:** `Pose3::BODY_TO_OPTICAL` (`[-0.5, 0.5, -0.5, 0.5]`, `xyzw`) transforms optical frame axes (Z-forward, X-right, Y-down) to robotics body axes (X-forward, Y-left, Z-up).
-- **Timestamps:** Opaque `i64` nanoseconds.
+- **Quaternion order:** `[x, y, z, w]` (`f64`), normalized on creation and validated against `NaN`/`Inf`/zero-norm.
+- **Euler RPY order:** `R = Rz(yaw) · Ry(pitch) · Rx(roll)` (`[roll, pitch, yaw]`, positive pitch = nose down).
+- **Optical frame helper:** `Pose3::BODY_TO_OPTICAL` (`[-0.5, 0.5, -0.5, 0.5]`, `xyzw`) maps optical axes (Z-forward, X-right, Y-down) into robotics body axes (X-forward, Y-left, Z-up).
+- **Timestamps:** Opaque `i64` nanoseconds (`CLOCK_MONOTONIC` on a single host; OS PTP/`chrony` across multi-board deployments).
 
-## Requirements
+## Quickstart
 
-- Rust Edition 2021, MSRV `1.85`
+### Rust
 
-## Build & Test
+```rust
+use dora_pose_tree::{Pose3, PoseTree, PoseTreeConfig, QueryMode, QueryOptions};
+use dora_pose_tree_sync::TfPublisherBuffer;
+use dora_pose_tree_wire::{apply_wire_bytes, TfWireSample};
 
-```bash
-cargo test -p dora-pose-tree
+let tree = PoseTree::new(PoseTreeConfig::default());
+let map = tree.find_or_create_frame("map")?;
+let odom = tree.find_or_create_frame("odom")?;
+let base = tree.find_or_create_frame("base_footprint")?;
+
+tree.set_static(map, odom, Pose3::identity())?;
+tree.set(odom, base, 1_000_000_000, Pose3::from_xyz_rpy([0.0, 0.0, 0.0], [0.0, 0.0, 0.0])?)?;
+tree.set(odom, base, 1_020_000_000, Pose3::from_xyz_rpy([0.2, 0.0, 0.0], [0.0, 0.0, 0.1])?)?;
+
+let pose = tree.get(
+    map,
+    base,
+    1_010_000_000,
+    QueryOptions {
+        mode: QueryMode::Interpolate,
+        max_extrapolation_ns: None,
+    },
+)?;
+
+// Zero-copy DPT1 wire encode & apply across processes
+let mut buf = TfPublisherBuffer::new();
+buf.push_dynamic(TfWireSample::from_names("odom", "base_footprint", 1_040_000_000, pose));
+let bytes = buf.finish_dynamic()?;
+let consumer = PoseTree::new(PoseTreeConfig::default());
+apply_wire_bytes(&consumer, bytes)?;
 ```
 
-## License
+### Python (`abi3-py310` + NumPy)
 
-Licensed under the [Apache License, Version 2.0](LICENSE).
+Build and install into an active Python virtual environment (`>= 3.10`):
+
+```bash
+pip install maturin numpy pytest
+maturin develop --manifest-path crates/dora-pose-tree-py/Cargo.toml
+```
+
+```python
+import numpy as np
+from dora_pose_tree import Pose3, PoseTree
+
+tree = PoseTree()
+tree.load_dora_nav_robot_yaml("examples/tracer_b601/robot.yaml")
+tree.load_frames_yaml("examples/tracer_b601/frames.yaml")
+
+tree.set("map", "odom", 1_000_000_000, Pose3.identity())
+tree.set("odom", "base_footprint", 1_000_000_000, Pose3.from_xyz_rpy([0.4, 0.0, 0.0], [0.0, 0.0, 0.25]))
+tree.set("odom", "base_footprint", 1_020_000_000, Pose3.from_xyz_rpy([0.5, 0.0, 0.0], [0.0, 0.0, 0.30]))
+
+# Zero-copy in-place NumPy (N, 3) point cloud transform (releases GIL for N >= 1024)
+points = np.array([[0.1, -0.05, 1.2], [0.0, 0.0, 0.85]], dtype=np.float64)
+tree.transform_points("map", "front_d415_optical", 1_010_000_000, points, inplace=True)
+
+# Zero-copy wire buffer application (bytes, bytearray, memoryview, pyarrow.Buffer)
+pkt = PoseTree.encode_manifest(["map", "odom"])
+tree.apply_wire_bytes(memoryview(pkt))
+```
+
+### C++17 & C11
+
+Build the C ABI library (auto-generates `crates/dora-pose-tree-c/include/dora_pose_tree.h` via `cbindgen`) and link against `libdora_pose_tree_c.a`:
+
+```bash
+cargo build -p dora-pose-tree-c --release
+c++ -std=c++17 -O2 -Icrates/dora-pose-tree-c/include your_app.cc \
+  target/release/libdora_pose_tree_c.a -lpthread -ldl -lm -o your_app
+```
+
+```cpp
+#include "dora_pose_tree.hpp"
+
+int main() {
+    dora_pose_tree::PoseTree tree;
+    auto arm = tree.frame("arm_base");
+    auto ee = tree.frame("ee_link");
+    auto wrist = tree.frame("wrist_d405_optical");
+
+    tree.set_static(ee, wrist, dora_pose_tree::Pose3::body_to_optical());
+    tree.set_dynamic(arm, ee, 1'000'000'000,
+                     dora_pose_tree::Pose3::from_xyz_rpy({0.35, 0.0, 0.30}, {0.0, 0.35, 0.0}));
+
+    auto pose = tree.get(arm, wrist, 1'000'000'000);
+    (void)pose;
+}
+```
+
+## Tracer Mini + ReBot B601 End-to-End Scenario
+
+The reference mobile-manipulator tree in [`examples/tracer_b601/`](examples/tracer_b601) models a Tracer Mini base, ReBot B601 arm, elevated mast RealSense D415 (pitched down `25°` = `0.4363 rad`), and dorsal wrist RealSense D405 (10 cm behind `ee_link`, pitched down `20°`):
+
+```text
+map
+ └─ odom                         (dynamic, 50 Hz)
+     └─ base_footprint           (dynamic, 50 Hz)
+         ├─ base_link            (static — robot.yaml)
+         ├─ lidar                (static — robot.yaml)
+         │   └─ imu              (static — robot.yaml imu_in_lidar)
+         ├─ front_d415           (static — robot.yaml + frames.yaml)
+         │   └─ front_d415_optical  (static — optical: true / BODY_TO_OPTICAL)
+         └─ arm_base             (static — frames.yaml)
+             └─ ee_link          (dynamic, 100 Hz)
+                 └─ wrist_d405_link      (static — frames.yaml dorsal wrist mount)
+                     └─ wrist_d405_optical (static — BODY_TO_OPTICAL)
+```
+
+Run the end-to-end validation (wire transport + exact `image_capture_ns` transforms + D405 hand-eye calibration hot-reload + `v_before` snapshot isolation):
+
+```bash
+cargo run -p tracer-b601-example
+cargo test -p tracer-b601-example --features zenoh
+```
+
+Standalone Zenoh `1.x` static-TF host / authority bridge:
+
+```bash
+cargo run -p dora-pose-tree-sync --features zenoh --bin dora-tf-zenoh-bridge -- \
+  --robot-id tracer_b601 \
+  --robot-yaml examples/tracer_b601/robot.yaml \
+  --frames-yaml examples/tracer_b601/frames.yaml
+```
+
+## Benchmarks
+
+Measured with Criterion `0.7` (`cargo bench --workspace`, 100 samples after 3.0 s warmup) on **Apple M2 Max (macOS arm64, `rustc 1.100.0`)**:
+
+| Benchmark | Measured Result | Target | Notes |
+| --- | --- | --- | --- |
+| 1-hop `get()` (`Interpolate`, 512-sample ring) | **169.90 ns** (`[169.40 ns, 170.46 ns]`) | `< 200 ns` | `odom -> base_footprint` at mid-interval timestamp |
+| 5-hop `get()` (`Interpolate`, mixed dynamic + static) | **480.17 ns** (`[478.01 ns, 482.85 ns]`) | `< 1 µs` | `map -> odom -> base_footprint -> arm_base -> ee_link -> wrist_d405_optical` |
+| `apply_wire_bytes()` (100-sample `DynamicBatch`) | **2.990 µs / batch** (**33.44M samples/s**) | `> 1M samples/s` | Zero-copy `DPT1` decode & monotonic append across 4 dynamic edges |
+| `transform_points_f64()` (100,000 points, 5-hop) | **94.08 µs** (**1.063 Gelem/s**) | `< 2 ms` | Single 5-hop lookup + contiguous in-place SE(3) point transform |
+
+Re-run locally:
+
+```bash
+cargo bench --workspace
+```
+
+## Verification Suite
+
+```bash
+# Formatting & strict lints
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p dora-pose-tree-sync --features zenoh --all-targets -- -D warnings
+cargo clippy -p tracer-b601-example --features zenoh --all-targets -- -D warnings
+cargo clippy --manifest-path crates/dora-pose-tree-py/Cargo.toml --features extension-module -- -D warnings
+
+# Core, zero-alloc, wire, local sync, ABI parity, and example tests
+cargo test --workspace
+cargo test -p dora-pose-tree --no-default-features
+cargo test -p dora-pose-tree-sync --features zenoh
+cargo test -p tracer-b601-example --features zenoh
+
+# C++17 RAII test suite
+cargo build -p dora-pose-tree-c
+c++ -std=c++17 -Wall -Wextra -Werror -Icrates/dora-pose-tree-c/include \
+  crates/dora-pose-tree-c/tests/test_cpp.cc \
+  target/debug/libdora_pose_tree_c.a -lpthread -ldl -lm -o /tmp/test_dpt_cpp && /tmp/test_dpt_cpp
+
+# Python pytest suite
+maturin develop --manifest-path crates/dora-pose-tree-py/Cargo.toml
+pytest crates/dora-pose-tree-py/tests/test_pose_tree.py -v
+```
+
+- **Rust Edition & MSRV:** Edition `2021`, MSRV `1.85`.
+- **Clean-room licensing:** Licensed under the [Apache License, Version 2.0](LICENSE).

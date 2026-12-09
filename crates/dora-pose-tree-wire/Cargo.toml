@@ -7,6 +7,16 @@ license.workspace = true
 repository.workspace = true
 description = "Zero-copy DPT1 binary wire protocol codec for dora-pose-tree"
 
+[lib]
+bench = false
+
 [dependencies]
 bytemuck = { workspace = true }
 dora-pose-tree = { path = "../dora-pose-tree", default-features = false }
+
+[dev-dependencies]
+criterion = "0.7"
+
+[[bench]]
+name = "wire_bench"
+harness = false

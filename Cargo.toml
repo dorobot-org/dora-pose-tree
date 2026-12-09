@@ -6,6 +6,7 @@ members = [
     "crates/dora-pose-tree-sync",
     "crates/dora-pose-tree-c",
     "crates/dora-pose-tree-py",
+    "examples/tracer_b601",
 ]
 
 [workspace.package]

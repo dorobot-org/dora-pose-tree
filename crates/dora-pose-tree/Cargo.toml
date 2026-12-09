@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "Pure-Rust zero-allocation time-indexed SE(3) transform tree for the Dora robotics ecosystem"
 
+[lib]
+bench = false
+
 [features]
 default = ["yaml"]
 yaml = ["dep:serde", "dep:serde_yaml"]
@@ -16,3 +19,10 @@ bytemuck = { workspace = true }
 parking_lot = { workspace = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_yaml = { version = "0.9", optional = true }
+
+[dev-dependencies]
+criterion = "0.7"
+
+[[bench]]
+name = "pose_tree_bench"
+harness = false

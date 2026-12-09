@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Format, Clippy & No-Default-Features
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Clippy workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Clippy Zenoh sync & example
+        run: |
+          cargo clippy -p dora-pose-tree-sync --features zenoh --all-targets -- -D warnings
+          cargo clippy -p tracer-b601-example --features zenoh --all-targets -- -D warnings
+      - name: Clippy Python extension module
+        run: cargo clippy --manifest-path crates/dora-pose-tree-py/Cargo.toml --features extension-module -- -D warnings
+      - name: Test core without YAML feature
+        run: cargo test -p dora-pose-tree --no-default-features
+
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run Rust workspace tests (including zero-alloc checks)
+        run: cargo test --workspace
+      - name: Run Zenoh integration & Tracer Mini + B601 E2E tests
+        run: |
+          cargo test -p dora-pose-tree-sync --features zenoh
+          cargo test -p tracer-b601-example --features zenoh
+          cargo run -p tracer-b601-example
+      - name: Verify Criterion benchmarks compile
+        run: |
+          cargo bench --no-run -p dora-pose-tree
+          cargo bench --no-run -p dora-pose-tree-wire
+      - name: Build and test C11 ABI + C++17 RAII bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build -p dora-pose-tree-c
+          git diff --exit-code crates/dora-pose-tree-c/include/dora_pose_tree.h
+          STATIC_LIB="$(find target -path '*/debug/libdora_pose_tree_c.a' | head -n 1)"
+          test -n "$STATIC_LIB"
+          cc -std=c11 -Wall -Wextra -Werror -pedantic-errors \
+            -Icrates/dora-pose-tree-c/include \
+            -x c - -x none "$STATIC_LIB" -lpthread -ldl -lm \
+            -o "${RUNNER_TEMP}/test_dpt_c11" <<'EOF'
+          #include "dora_pose_tree.h"
+          int main(void) {
+            DptConfig cfg = dpt_config_default();
+            DptTree* tree = NULL;
+            if (dpt_tree_new(&cfg, &tree) != DPT_OK) return 1;
+            dpt_tree_free(tree);
+            return 0;
+          }
+          EOF
+          "${RUNNER_TEMP}/test_dpt_c11"
+          c++ -std=c++17 -Wall -Wextra -Werror \
+            -Icrates/dora-pose-tree-c/include \
+            crates/dora-pose-tree-c/tests/test_cpp.cc \
+            "$STATIC_LIB" -lpthread -ldl -lm \
+            -o "${RUNNER_TEMP}/test_dpt_cpp"
+          "${RUNNER_TEMP}/test_dpt_cpp"
+      - name: Build and test Python abi3-py310 bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip maturin numpy pytest
+          maturin develop --manifest-path crates/dora-pose-tree-py/Cargo.toml
+          pytest crates/dora-pose-tree-py/tests/test_pose_tree.py -v

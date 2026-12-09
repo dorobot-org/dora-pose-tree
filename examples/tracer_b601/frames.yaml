@@ -1,0 +1,26 @@
+# Static mounts and optical frames for Tracer Mini + ReBot B601 + D415 + D405.
+transforms:
+  # B601 manipulator base mounted on Tracer Mini top deck.
+  - parent: base_footprint
+    child: arm_base
+    xyz: [0.16, 0.0, 0.24]
+    rpy_rad: [0.0, 0.0, 0.0]
+
+  # Front D415 body mount (matches robot.yaml sensors.front_d415.mount) + optical frame via optical: true.
+  - parent: base_footprint
+    child: front_d415
+    xyz: [0.22, 0.0, 0.72]
+    rpy_rad: [0.0, 0.4363, 0.0]
+    optical: true
+
+  # Dorsal wrist D405 mount: 10 cm behind ee_link, 5 cm above flange, pitched 20 deg down.
+  - parent: ee_link
+    child: wrist_d405_link
+    xyz: [-0.10, 0.0, 0.05]
+    rpy_deg: [0.0, 20.0, 0.0]
+
+  # Wrist D405 optical frame (Z-forward, X-right, Y-down -> X-forward, Y-left, Z-up).
+  - parent: wrist_d405_link
+    child: wrist_d405_optical
+    xyz: [0.0, 0.0, 0.0]
+    quat_xyzw: [-0.5, 0.5, -0.5, 0.5]

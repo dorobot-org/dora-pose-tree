@@ -1,0 +1,32 @@
+# Tracer Mini mobile base static profile (dora-nav robot.yaml convention; all angles in radians)
+robot:
+  name: tracer_mini
+  footprint_radius: 0.35
+
+base:
+  wheel_base: 0.40
+  base_link:
+    xyz: [0.0, 0.0, 0.12]
+    rpy: [0.0, 0.0, 0.0]
+
+kinematics:
+  max_linear_vel: 1.5
+  max_angular_vel: 1.2
+
+sensors:
+  lidar:
+    driver: lidar_3d
+    mount:
+      xyz: [0.18, 0.0, 0.30]
+      rpy: [0.0, 0.0, 0.0]
+    imu_in_lidar:
+      xyz: [0.0, 0.0, -0.02]
+      rpy: [0.0, 0.0, 0.0]
+  front_d415:
+    driver: realsense_d415
+    mount:
+      # Elevated forward mast pitched down 25 deg (0.4363 rad, +pitch = nose down).
+      xyz: [0.22, 0.0, 0.72]
+      rpy: [0.0, 0.4363, 0.0]
+  wheel_encoder:
+    driver: can_odom
