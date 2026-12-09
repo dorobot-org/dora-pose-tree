@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/dora-pose-tree",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/dorobot-org/dora-pose-tree"
+
+[workspace.dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+parking_lot = "0.12"

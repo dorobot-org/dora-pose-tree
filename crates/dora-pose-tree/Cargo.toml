@@ -1,0 +1,12 @@
+[package]
+name = "dora-pose-tree"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust zero-allocation time-indexed SE(3) transform tree for the Dora robotics ecosystem"
+
+[dependencies]
+bytemuck = { workspace = true }
+parking_lot = { workspace = true }
