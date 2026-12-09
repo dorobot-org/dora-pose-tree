@@ -253,16 +253,16 @@ python3 tools/generate_crate_gifs.py
 | 6 跳（`map -> wrist_d405_optical`） | 30.46 µs / 69.47 µs | **1.17 µs** / **1.33 µs** | 3.90 µs / 10.18 µs | **26.1×** 均值（**52×** p99） |
 | 10 万 NumPy `(N, 3)` 点云 | 4.32 ms / 5.72 ms *（NumPy `pts @ R.T + t`）* | **0.27 ms** / **0.93 ms** *（p50 **0.22 ms**，`inplace=True`）* | — | **16.1×** 均值（**19.4×** p50） |
 
-## 预编译发布包（Ubuntu 22.04 AMD64 与 ARM64）
+## 预编译发布包（Linux `glibc >= 2.28`，AMD64 与 ARM64）
 
-参考 `dora-rs/dora` 的发布机制，仓库配置了自动化 GitHub Releases 流水线（`.github/workflows/release.yml`），在每次推送版本 Tag 时为 Ubuntu 22.04（`glibc >= 2.28` / `2.35`）的 `x86_64`（AMD64）与 `aarch64`（ARM64）构建并校验完整产物：
+参考 `dora-rs/dora` 的发布机制，仓库配置了自动化 GitHub Releases 流水线（`.github/workflows/release.yml`），在每次推送版本 Tag 时统一以 `glibc 2.28`（`cargo-zigbuild` + `manylinux_2_28`）构建并校验全量 `x86_64`（AMD64）与 `aarch64`（ARM64）产物，原生兼容 Ubuntu 20.04 / 22.04 / 24.04+、Debian 10+ 及 RK3588 / Jetson 边缘板卡：
 
 | 发布产物 | 目标平台 | 内容 |
 | --- | --- | --- |
-| `dora-tf-zenoh-bridge-x86_64-unknown-linux-gnu.tar.gz` | Ubuntu 22.04 AMD64 | 独立 `dora-tf-zenoh-bridge` 可执行程序 |
-| `dora-tf-zenoh-bridge-aarch64-unknown-linux-gnu.tar.gz` | Ubuntu 22.04 ARM64 | 独立 `dora-tf-zenoh-bridge` 可执行程序 |
-| `dora-pose-tree-c-cpp-x86_64-unknown-linux-gnu.tar.gz` | Ubuntu 22.04 AMD64 | `libdora_pose_tree_c.{a,so}`、C11/C++17/Eigen 头文件、`pkg-config` `.pc` |
-| `dora-pose-tree-c-cpp-aarch64-unknown-linux-gnu.tar.gz` | Ubuntu 22.04 ARM64 | `libdora_pose_tree_c.{a,so}`、C11/C++17/Eigen 头文件、`pkg-config` `.pc` |
+| `dora-tf-zenoh-bridge-x86_64-unknown-linux-gnu.tar.gz` | Linux AMD64（`glibc >= 2.28`） | 独立 `dora-tf-zenoh-bridge` 可执行程序 |
+| `dora-tf-zenoh-bridge-aarch64-unknown-linux-gnu.tar.gz` | Linux ARM64（`glibc >= 2.28`） | 独立 `dora-tf-zenoh-bridge` 可执行程序 |
+| `dora-pose-tree-c-cpp-x86_64-unknown-linux-gnu.tar.gz` | Linux AMD64（`glibc >= 2.28`） | `libdora_pose_tree_c.{a,so}`、C11/C++17/Eigen 头文件、`pkg-config` `.pc` |
+| `dora-pose-tree-c-cpp-aarch64-unknown-linux-gnu.tar.gz` | Linux ARM64（`glibc >= 2.28`） | `libdora_pose_tree_c.{a,so}`、C11/C++17/Eigen 头文件、`pkg-config` `.pc` |
 | `dora_pose_tree-*-cp310-abi3-manylinux_2_28_x86_64.whl` | Linux AMD64（Python `>= 3.10`） | PyO3 `abi3-py310` wheel 安装包 |
 | `dora_pose_tree-*-cp310-abi3-manylinux_2_28_aarch64.whl` | Linux ARM64（Python `>= 3.10`） | PyO3 `abi3-py310` wheel 安装包 |
 | `dora_pose_tree-*.tar.gz` | 通用 | Python 源码分发包（`sdist`） |

@@ -257,16 +257,16 @@ Apples-to-apples in-memory benchmark on **Intel Core i7-8550U (Ubuntu 22.04 x86_
 | 6-hop (`map -> wrist_d405_optical`) | 30.46 µs / 69.47 µs | **1.17 µs** / **1.33 µs** | 3.90 µs / 10.18 µs | **26.1×** mean (**52×** p99) |
 | 100k NumPy `(N, 3)` points | 4.32 ms / 5.72 ms *(NumPy `pts @ R.T + t`)* | **0.27 ms** / **0.93 ms** *(p50 **0.22 ms**, `inplace=True`)* | — | **16.1×** mean (**19.4×** p50) |
 
-## Prebuilt Releases (Ubuntu 22.04 AMD64 & ARM64)
+## Prebuilt Releases (Linux `glibc >= 2.28`, AMD64 & ARM64)
 
-Automated GitHub Releases (`.github/workflows/release.yml`, modeled on `dora-rs/dora`) publish prebuilt Ubuntu 22.04 (`glibc >= 2.28` / `2.35`) artifacts for both `x86_64` (AMD64) and `aarch64` (ARM64) on every version tag:
+Automated GitHub Releases (`.github/workflows/release.yml`, modeled on `dora-rs/dora`) publish prebuilt `glibc >= 2.28` artifacts (compatible with Ubuntu 20.04, 22.04, 24.04+, Debian 10+, and RK3588 / Jetson ARM64 edge boards) for both `x86_64` (AMD64) and `aarch64` (ARM64) on every version tag:
 
 | Artifact | Target | Contents |
 | --- | --- | --- |
-| `dora-tf-zenoh-bridge-x86_64-unknown-linux-gnu.tar.gz` | Ubuntu 22.04 AMD64 | Standalone `dora-tf-zenoh-bridge` binary |
-| `dora-tf-zenoh-bridge-aarch64-unknown-linux-gnu.tar.gz` | Ubuntu 22.04 ARM64 | Standalone `dora-tf-zenoh-bridge` binary |
-| `dora-pose-tree-c-cpp-x86_64-unknown-linux-gnu.tar.gz` | Ubuntu 22.04 AMD64 | `libdora_pose_tree_c.{a,so}`, C11/C++17/Eigen headers, `pkg-config` `.pc` |
-| `dora-pose-tree-c-cpp-aarch64-unknown-linux-gnu.tar.gz` | Ubuntu 22.04 ARM64 | `libdora_pose_tree_c.{a,so}`, C11/C++17/Eigen headers, `pkg-config` `.pc` |
+| `dora-tf-zenoh-bridge-x86_64-unknown-linux-gnu.tar.gz` | Linux AMD64 (`glibc >= 2.28`) | Standalone `dora-tf-zenoh-bridge` binary |
+| `dora-tf-zenoh-bridge-aarch64-unknown-linux-gnu.tar.gz` | Linux ARM64 (`glibc >= 2.28`) | Standalone `dora-tf-zenoh-bridge` binary |
+| `dora-pose-tree-c-cpp-x86_64-unknown-linux-gnu.tar.gz` | Linux AMD64 (`glibc >= 2.28`) | `libdora_pose_tree_c.{a,so}`, C11/C++17/Eigen headers, `pkg-config` `.pc` |
+| `dora-pose-tree-c-cpp-aarch64-unknown-linux-gnu.tar.gz` | Linux ARM64 (`glibc >= 2.28`) | `libdora_pose_tree_c.{a,so}`, C11/C++17/Eigen headers, `pkg-config` `.pc` |
 | `dora_pose_tree-*-cp310-abi3-manylinux_2_28_x86_64.whl` | Linux AMD64 (Python `>= 3.10`) | PyO3 `abi3-py310` wheel |
 | `dora_pose_tree-*-cp310-abi3-manylinux_2_28_aarch64.whl` | Linux ARM64 (Python `>= 3.10`) | PyO3 `abi3-py310` wheel |
 | `dora_pose_tree-*.tar.gz` | Any | Python source distribution (`sdist`) |
