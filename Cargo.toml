@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/dora-pose-tree",
+    "crates/dora-pose-tree-wire",
 ]
 
 [workspace.package]
