@@ -63,9 +63,12 @@ let pose = tree.get(
 
 // Zero-copy DPT1 wire encode & apply across processes
 let mut buf = TfPublisherBuffer::new();
+let consumer = PoseTree::new(PoseTreeConfig::default());
+buf.push_manifest_name("odom")?;
+buf.push_manifest_name("base_footprint")?;
+apply_wire_bytes(&consumer, buf.finish_manifest()?)?;
 buf.push_dynamic(TfWireSample::from_names("odom", "base_footprint", 1_040_000_000, pose));
 let bytes = buf.finish_dynamic()?;
-let consumer = PoseTree::new(PoseTreeConfig::default());
 apply_wire_bytes(&consumer, bytes)?;
 ```
 
@@ -86,7 +89,9 @@ tree = PoseTree()
 tree.load_dora_nav_robot_yaml("examples/tracer_b601/robot.yaml")
 tree.load_frames_yaml("examples/tracer_b601/frames.yaml")
 
-tree.set("map", "odom", 1_000_000_000, Pose3.identity())
+tree.frame("map")
+tree.frame("odom")
+tree.set_static("map", "odom", Pose3.identity())
 tree.set("odom", "base_footprint", 1_000_000_000, Pose3.from_xyz_rpy([0.4, 0.0, 0.0], [0.0, 0.0, 0.25]))
 tree.set("odom", "base_footprint", 1_020_000_000, Pose3.from_xyz_rpy([0.5, 0.0, 0.0], [0.0, 0.0, 0.30]))
 

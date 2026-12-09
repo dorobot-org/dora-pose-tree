@@ -426,6 +426,12 @@ fn apply_removals(
 
 /// Validates a `DPT1` wire buffer and applies its batch of transforms, frame names, or
 /// edge removals to `tree` with zero runtime heap allocations.
+///
+/// Packet framing, pose validity, and frame-name validation run upfront before any mutation of
+/// `tree`. However, multi-record application is non-transactional with respect to tree-level
+/// errors (`CycleDetected`, `EdgeKindMismatch`, `TimestampTooOld`, `CapacityExceeded`,
+/// `DisconnectedFrames`, or `KeyCollision`): if a later record fails, earlier records in the
+/// batch remain applied.
 pub fn apply_wire_bytes(tree: &PoseTree, bytes: &[u8]) -> Result<ApplyReport, WireError> {
     match decode_packet(bytes)? {
         DecodedPacket::DynamicBatch(samples) => {

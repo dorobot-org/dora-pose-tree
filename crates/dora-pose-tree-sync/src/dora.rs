@@ -396,6 +396,12 @@ pub fn encode_remove_into(removals: &[TfRemoveEdge], out: &mut [u8]) -> Result<u
 
 /// Applies an incoming `DPT1` wire payload from a Dora `tf` / `tf_static` input port to `tree`
 /// with zero runtime heap allocations.
+///
+/// Packet framing, pose validity, and frame-name validation run upfront before any mutation of
+/// `tree`. However, multi-record application is non-transactional with respect to tree-level
+/// errors (`CycleDetected`, `EdgeKindMismatch`, `TimestampTooOld`, `CapacityExceeded`,
+/// `DisconnectedFrames`, or `KeyCollision`): if a later record fails, earlier records in the
+/// batch remain applied.
 pub fn apply_tf_bytes(tree: &PoseTree, bytes: &[u8]) -> Result<ApplyReport, WireError> {
     apply_wire_bytes(tree, bytes)
 }

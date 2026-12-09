@@ -1,5 +1,8 @@
 //! Zero-copy `DPT1` binary wire protocol codec for [`dora_pose_tree::PoseTree`].
 
+#[cfg(not(target_endian = "little"))]
+compile_error!("dora-pose-tree-wire requires a little-endian target");
+
 pub mod codec;
 pub mod packet;
 
