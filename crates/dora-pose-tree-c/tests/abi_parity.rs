@@ -259,9 +259,12 @@ fn test_rust_golden_parity_with_c_abi() {
 
 #[test]
 fn test_c_abi_error_codes_and_unaligned_points() {
+    use std::ffi::CStr;
+
     use dora_pose_tree_c::{
-        dpt_current_version, dpt_find_frame, dpt_get_at_version, dpt_load_dora_nav_robot_yaml,
-        dpt_load_frames_yaml, dpt_remove_edge, dpt_transform_points_f64,
+        dpt_current_version, dpt_encoded_size, dpt_find_frame, dpt_get_at_version,
+        dpt_load_dora_nav_robot_yaml, dpt_load_frames_yaml, dpt_remove_edge,
+        dpt_transform_points_f64, DptPacketKind,
     };
 
     unsafe {
@@ -375,6 +378,81 @@ fn test_c_abi_error_codes_and_unaligned_points() {
         assert_eq!(
             dpt_load_dora_nav_robot_yaml(tree, missing.as_ptr(), ptr::null_mut()),
             DptStatus::DPT_ERR_IO
+        );
+
+        // Negative default_max_extrapolation_ns in config is rejected
+        let mut neg_cfg = dpt_config_default();
+        neg_cfg.default_max_extrapolation_ns = -1;
+        let mut bad_tree: *mut DptTree = ptr::null_mut();
+        assert_eq!(
+            dpt_tree_new(&neg_cfg, &mut bad_tree),
+            DptStatus::DPT_ERR_INVALID_ARGUMENT
+        );
+        assert!(bad_tree.is_null());
+
+        // Negative max_extrapolation_ns other than -1 and invalid discriminants are rejected
+        assert_eq!(
+            dpt_get(
+                tree,
+                a,
+                b,
+                0,
+                DptQueryMode::DPT_QUERY_INTERPOLATE,
+                -2,
+                &mut got
+            ),
+            DptStatus::DPT_ERR_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            dpt_get_at_version(
+                tree,
+                a,
+                b,
+                0,
+                v1,
+                DptQueryMode::DPT_QUERY_INTERPOLATE,
+                -42,
+                &mut got
+            ),
+            DptStatus::DPT_ERR_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            dpt_transform_points_f64(
+                tree,
+                a,
+                b,
+                0,
+                DptQueryMode::DPT_QUERY_INTERPOLATE,
+                -2,
+                unaligned_ptr,
+                1
+            ),
+            DptStatus::DPT_ERR_INVALID_ARGUMENT
+        );
+
+        // Invalid enum discriminants across FFI boundary are handled with zero UB
+        assert_eq!(
+            CStr::from_ptr(dpt_status_str(DptStatus(9999)))
+                .to_str()
+                .unwrap(),
+            "unknown status"
+        );
+        let mut sz = 0usize;
+        assert_eq!(
+            dpt_encoded_size(DptPacketKind(99), 1, &mut sz),
+            DptStatus::DPT_ERR_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            dpt_get(tree, a, b, 0, DptQueryMode(99), -1, &mut got),
+            DptStatus::DPT_ERR_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            dpt_get_at_version(tree, a, b, 0, v1, DptQueryMode(99), -1, &mut got),
+            DptStatus::DPT_ERR_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            dpt_transform_points_f64(tree, a, b, 0, DptQueryMode(99), -1, unaligned_ptr, 1),
+            DptStatus::DPT_ERR_INVALID_ARGUMENT
         );
 
         dpt_tree_free(tree);

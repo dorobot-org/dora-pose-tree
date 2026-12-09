@@ -65,11 +65,15 @@ inline DptQueryMode to_c_mode(QueryMode mode) noexcept {
     return static_cast<DptQueryMode>(static_cast<std::uint32_t>(mode));
 }
 
-inline std::int64_t to_c_extrapolation(const QueryOptions& opts) noexcept {
+inline std::int64_t to_c_extrapolation(const QueryOptions& opts) {
     if (!opts.max_extrapolation_ns.has_value()) {
         return DPT_DEFAULT_EXTRAPOLATION;
     }
-    return *opts.max_extrapolation_ns < 0 ? 0 : *opts.max_extrapolation_ns;
+    if (*opts.max_extrapolation_ns < 0) {
+        throw Error(DPT_ERR_INVALID_ARGUMENT,
+                    "QueryOptions::max_extrapolation_ns must be non-negative");
+    }
+    return *opts.max_extrapolation_ns;
 }
 
 template <typename Fn>

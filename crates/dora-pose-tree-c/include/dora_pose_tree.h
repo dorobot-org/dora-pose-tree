@@ -17,183 +17,209 @@
 #define DPT_DEFAULT_EXTRAPOLATION -1
 
 /*
- Status codes returned by all `dora-pose-tree-c` functions.
+ Operation completed successfully.
  */
-typedef enum DptStatus {
-  /*
-   Operation completed successfully.
-   */
-  DPT_OK = 0,
-  /*
-   Required pointer argument (or non-zero-count array element) was `NULL`.
-   */
-  DPT_ERR_NULL_POINTER = 1,
-  /*
-   Input C string contained invalid UTF-8 bytes.
-   */
-  DPT_ERR_INVALID_UTF8 = 2,
-  /*
-   Argument value or configuration parameter was out of valid bounds.
-   */
-  DPT_ERR_INVALID_ARGUMENT = 3,
-  /*
-   Caller-supplied output buffer was smaller than the required byte capacity.
-   */
-  DPT_ERR_BUFFER_TOO_SMALL = 4,
-  /*
-   Internal Rust panic was caught at the FFI boundary.
-   */
-  DPT_ERR_PANIC = 5,
-  /*
-   Referenced frame name or ID is not registered in the tree.
-   */
-  DPT_ERR_UNKNOWN_FRAME = 10,
-  /*
-   No path connects the target and source frames at the requested version.
-   */
-  DPT_ERR_DISCONNECTED_FRAMES = 11,
-  /*
-   Adding the requested edge would introduce a cycle into the forest.
-   */
-  DPT_ERR_CYCLE_DETECTED = 12,
-  /*
-   Pose contains non-finite values or a degenerate/near-zero quaternion.
-   */
-  DPT_ERR_INVALID_POSE = 13,
-  /*
-   Frame name is empty, exceeds `64` bytes, or contains invalid characters.
-   */
-  DPT_ERR_INVALID_FRAME_NAME = 14,
-  /*
-   Two distinct frame names produced the same 64-bit `FrameKey` hash.
-   */
-  DPT_ERR_KEY_COLLISION = 15,
-  /*
-   Attempted to write a dynamic sample to a static edge or vice versa.
-   */
-  DPT_ERR_EDGE_KIND_MISMATCH = 16,
-  /*
-   Query timestamp precedes the oldest buffered sample beyond allowed extrapolation.
-   */
-  DPT_ERR_EXTRAPOLATION_PAST = 17,
-  /*
-   Query timestamp follows the newest buffered sample beyond allowed extrapolation.
-   */
-  DPT_ERR_EXTRAPOLATION_FUTURE = 18,
-  /*
-   Edge exists but holds no samples at the queried version.
-   */
-  DPT_ERR_EMPTY_EDGE = 19,
-  /*
-   Sample timestamp predates the oldest entry in a full dynamic ring buffer.
-   */
-  DPT_ERR_TIMESTAMP_TOO_OLD = 20,
-  /*
-   Preallocated arena capacity for frames, edges, or samples has been exhausted.
-   */
-  DPT_ERR_CAPACITY_EXCEEDED = 21,
-  /*
-   Transform path between target and source frames exceeds `MAX_CHAIN_DEPTH`.
-   */
-  DPT_ERR_CHAIN_TOO_DEEP = 22,
-  /*
-   Wire record count exceeds `u32::MAX` or byte size overflows `usize`.
-   */
-  DPT_ERR_WIRE_COUNT_OVERFLOW = 30,
-  /*
-   Wire packet ended before the declared header or payload byte length.
-   */
-  DPT_ERR_WIRE_TRUNCATED_PACKET = 31,
-  /*
-   Wire buffer contained unexpected trailing bytes beyond the declared packet length.
-   */
-  DPT_ERR_WIRE_TRAILING_BYTES = 32,
-  /*
-   Wire packet header magic bytes did not equal `DPT1`.
-   */
-  DPT_ERR_WIRE_INVALID_MAGIC = 33,
-  /*
-   Wire packet protocol version is not supported.
-   */
-  DPT_ERR_WIRE_UNSUPPORTED_VERSION = 34,
-  /*
-   Wire packet header kind discriminant is unrecognized.
-   */
-  DPT_ERR_WIRE_UNKNOWN_PACKET_KIND = 35,
-  /*
-   Wire packet kind did not match the requested decoder.
-   */
-  DPT_ERR_WIRE_UNEXPECTED_PACKET_KIND = 36,
-  /*
-   Wire manifest entry `name_len` exceeds `64` bytes.
-   */
-  DPT_ERR_WIRE_INVALID_NAME_LENGTH = 37,
-  /*
-   Filesystem I/O error while reading a YAML file.
-   */
-  DPT_ERR_IO = 40,
-  /*
-   YAML syntax or schema deserialization failure.
-   */
-  DPT_ERR_YAML = 41,
-  /*
-   YAML static transform entry specified more than one rotation representation.
-   */
-  DPT_ERR_AMBIGUOUS_ROTATION = 42,
-  /*
-   `dora-nav` `robot.yaml` defined both `sensors.lidar.imu_in_lidar` and `sensors.imu`.
-   */
-  DPT_ERR_IMU_SOURCE_CONFLICT = 43,
-} DptStatus;
+#define DPT_OK 0
 
 /*
- Temporal sampling policy applied when querying dynamic edges.
+ Required pointer argument (or non-zero-count array element) was `NULL`.
  */
-typedef enum DptQueryMode {
-  /*
-   Linearly interpolate translation and SLERP rotation between bracketing samples.
-   */
-  DPT_QUERY_INTERPOLATE = 0,
-  /*
-   Pick the sample whose timestamp is closest to `stamp_ns`.
-   */
-  DPT_QUERY_NEAREST = 1,
-  /*
-   Pick the newest sample with timestamp `<= stamp_ns`.
-   */
-  DPT_QUERY_PREVIOUS = 2,
-  /*
-   Pick the newest available sample regardless of `stamp_ns`.
-   */
-  DPT_QUERY_LATEST = 3,
-} DptQueryMode;
+#define DPT_ERR_NULL_POINTER 1
 
 /*
- `DPT1` binary wire packet kind.
+ Input C string contained invalid UTF-8 bytes.
  */
-typedef enum DptPacketKind {
-  /*
-   Dynamic transform batch (`TfWireSample` records).
-   */
-  DPT_PACKET_DYNAMIC_BATCH = 1,
-  /*
-   Static transform batch (`TfWireSample` records).
-   */
-  DPT_PACKET_STATIC_BATCH = 2,
-  /*
-   Frame key-to-name manifest (`TfFrameEntry` records).
-   */
-  DPT_PACKET_FRAME_MANIFEST = 3,
-  /*
-   Edge removal batch (`TfRemoveEdge` records).
-   */
-  DPT_PACKET_REMOVE_EDGE_BATCH = 4,
-} DptPacketKind;
+#define DPT_ERR_INVALID_UTF8 2
+
+/*
+ Argument value or configuration parameter was out of valid bounds.
+ */
+#define DPT_ERR_INVALID_ARGUMENT 3
+
+/*
+ Caller-supplied output buffer was smaller than the required byte capacity.
+ */
+#define DPT_ERR_BUFFER_TOO_SMALL 4
+
+/*
+ Internal Rust panic was caught at the FFI boundary.
+ */
+#define DPT_ERR_PANIC 5
+
+/*
+ Referenced frame name or ID is not registered in the tree.
+ */
+#define DPT_ERR_UNKNOWN_FRAME 10
+
+/*
+ No path connects the target and source frames at the requested version.
+ */
+#define DPT_ERR_DISCONNECTED_FRAMES 11
+
+/*
+ Adding the requested edge would introduce a cycle into the forest.
+ */
+#define DPT_ERR_CYCLE_DETECTED 12
+
+/*
+ Pose contains non-finite values or a degenerate/near-zero quaternion.
+ */
+#define DPT_ERR_INVALID_POSE 13
+
+/*
+ Frame name is empty, exceeds `64` bytes, or contains invalid characters.
+ */
+#define DPT_ERR_INVALID_FRAME_NAME 14
+
+/*
+ Two distinct frame names produced the same 64-bit `FrameKey` hash.
+ */
+#define DPT_ERR_KEY_COLLISION 15
+
+/*
+ Attempted to write a dynamic sample to a static edge or vice versa.
+ */
+#define DPT_ERR_EDGE_KIND_MISMATCH 16
+
+/*
+ Query timestamp precedes the oldest buffered sample beyond allowed extrapolation.
+ */
+#define DPT_ERR_EXTRAPOLATION_PAST 17
+
+/*
+ Query timestamp follows the newest buffered sample beyond allowed extrapolation.
+ */
+#define DPT_ERR_EXTRAPOLATION_FUTURE 18
+
+/*
+ Edge exists but holds no samples at the queried version.
+ */
+#define DPT_ERR_EMPTY_EDGE 19
+
+/*
+ Sample timestamp predates the oldest entry in a full dynamic ring buffer.
+ */
+#define DPT_ERR_TIMESTAMP_TOO_OLD 20
+
+/*
+ Preallocated arena capacity for frames, edges, or samples has been exhausted.
+ */
+#define DPT_ERR_CAPACITY_EXCEEDED 21
+
+/*
+ Transform path between target and source frames exceeds `MAX_CHAIN_DEPTH`.
+ */
+#define DPT_ERR_CHAIN_TOO_DEEP 22
+
+/*
+ Wire record count exceeds `u32::MAX` or byte size overflows `usize`.
+ */
+#define DPT_ERR_WIRE_COUNT_OVERFLOW 30
+
+/*
+ Wire packet ended before the declared header or payload byte length.
+ */
+#define DPT_ERR_WIRE_TRUNCATED_PACKET 31
+
+/*
+ Wire buffer contained unexpected trailing bytes beyond the declared packet length.
+ */
+#define DPT_ERR_WIRE_TRAILING_BYTES 32
+
+/*
+ Wire packet header magic bytes did not equal `DPT1`.
+ */
+#define DPT_ERR_WIRE_INVALID_MAGIC 33
+
+/*
+ Wire packet protocol version is not supported.
+ */
+#define DPT_ERR_WIRE_UNSUPPORTED_VERSION 34
+
+/*
+ Wire packet header kind discriminant is unrecognized.
+ */
+#define DPT_ERR_WIRE_UNKNOWN_PACKET_KIND 35
+
+/*
+ Wire packet kind did not match the requested decoder.
+ */
+#define DPT_ERR_WIRE_UNEXPECTED_PACKET_KIND 36
+
+/*
+ Wire manifest entry `name_len` exceeds `64` bytes.
+ */
+#define DPT_ERR_WIRE_INVALID_NAME_LENGTH 37
+
+/*
+ Filesystem I/O error while reading a YAML file.
+ */
+#define DPT_ERR_IO 40
+
+/*
+ YAML syntax or schema deserialization failure.
+ */
+#define DPT_ERR_YAML 41
+
+/*
+ YAML static transform entry specified more than one rotation representation.
+ */
+#define DPT_ERR_AMBIGUOUS_ROTATION 42
+
+/*
+ `dora-nav` `robot.yaml` defined both `sensors.lidar.imu_in_lidar` and `sensors.imu`.
+ */
+#define DPT_ERR_IMU_SOURCE_CONFLICT 43
+
+/*
+ Linearly interpolate translation and SLERP rotation between bracketing samples.
+ */
+#define DPT_QUERY_INTERPOLATE 0
+
+/*
+ Pick the sample whose timestamp is closest to `stamp_ns`.
+ */
+#define DPT_QUERY_NEAREST 1
+
+/*
+ Pick the newest sample with timestamp `<= stamp_ns`.
+ */
+#define DPT_QUERY_PREVIOUS 2
+
+/*
+ Pick the newest available sample regardless of `stamp_ns`.
+ */
+#define DPT_QUERY_LATEST 3
+
+/*
+ Dynamic transform batch (`TfWireSample` records).
+ */
+#define DPT_PACKET_DYNAMIC_BATCH 1
+
+/*
+ Static transform batch (`TfWireSample` records).
+ */
+#define DPT_PACKET_STATIC_BATCH 2
+
+/*
+ Frame key-to-name manifest (`TfFrameEntry` records).
+ */
+#define DPT_PACKET_FRAME_MANIFEST 3
+
+/*
+ Edge removal batch (`TfRemoveEdge` records).
+ */
+#define DPT_PACKET_REMOVE_EDGE_BATCH 4
 
 /*
  Opaque handle to a thread-safe, preallocated `PoseTree`.
  */
 typedef struct DptTree DptTree;
+
+/*
+ Status code returned by all `dora-pose-tree-c` functions.
+ */
+typedef int32_t DptStatus;
 
 /*
  Preallocation configuration for a [`DptTree`].
@@ -240,6 +266,16 @@ typedef struct DptPose3 {
 } DptPose3;
 
 /*
+ Temporal sampling policy applied when querying dynamic edges.
+ */
+typedef uint32_t DptQueryMode;
+
+/*
+ `DPT1` binary wire packet kind.
+ */
+typedef uint32_t DptPacketKind;
+
+/*
  C representation of a `DPT1` dynamic or static transform record (80 bytes).
  */
 typedef struct DptWireSample {
@@ -282,7 +318,7 @@ extern "C" {
 /*
  Returns a static NUL-terminated human-readable description for `status`.
  */
-const char *dpt_status_str(enum DptStatus status);
+const char *dpt_status_str(DptStatus status);
 
 /*
  Returns the default `DptConfig` (~2.6 MiB arena footprint, fail-closed extrapolation).
@@ -306,9 +342,9 @@ struct DptPose3 dpt_pose3_body_to_optical(void);
  `xyz`, `rpy_rad`, and `out_pose` must be non-null pointers to 3 `double`s, 3 `double`s,
  and 1 `DptPose3` respectively.
  */
-enum DptStatus dpt_pose3_from_xyz_rpy(const double *xyz,
-                                      const double *rpy_rad,
-                                      struct DptPose3 *out_pose);
+DptStatus dpt_pose3_from_xyz_rpy(const double *xyz,
+                                 const double *rpy_rad,
+                                 struct DptPose3 *out_pose);
 
 /*
  Constructs a `DptPose3` from translation `[x, y, z]` (m) and Euler RPY `[roll, pitch, yaw]` (deg).
@@ -317,9 +353,9 @@ enum DptStatus dpt_pose3_from_xyz_rpy(const double *xyz,
  `xyz`, `rpy_deg`, and `out_pose` must be non-null pointers to 3 `double`s, 3 `double`s,
  and 1 `DptPose3` respectively.
  */
-enum DptStatus dpt_pose3_from_xyz_rpy_deg(const double *xyz,
-                                          const double *rpy_deg,
-                                          struct DptPose3 *out_pose);
+DptStatus dpt_pose3_from_xyz_rpy_deg(const double *xyz,
+                                     const double *rpy_deg,
+                                     struct DptPose3 *out_pose);
 
 /*
  Composes `lhs` followed by `rhs` (`T_lhs * T_rhs`).
@@ -327,9 +363,9 @@ enum DptStatus dpt_pose3_from_xyz_rpy_deg(const double *xyz,
  # Safety
  `lhs`, `rhs`, and `out_pose` must be non-null pointers to valid `DptPose3` values.
  */
-enum DptStatus dpt_pose3_compose(const struct DptPose3 *lhs,
-                                 const struct DptPose3 *rhs,
-                                 struct DptPose3 *out_pose);
+DptStatus dpt_pose3_compose(const struct DptPose3 *lhs,
+                            const struct DptPose3 *rhs,
+                            struct DptPose3 *out_pose);
 
 /*
  Computes the SE(3) inverse of `pose`.
@@ -337,7 +373,7 @@ enum DptStatus dpt_pose3_compose(const struct DptPose3 *lhs,
  # Safety
  `pose` and `out_pose` must be non-null pointers to `DptPose3`.
  */
-enum DptStatus dpt_pose3_inverse(const struct DptPose3 *pose, struct DptPose3 *out_pose);
+DptStatus dpt_pose3_inverse(const struct DptPose3 *pose, struct DptPose3 *out_pose);
 
 /*
  Interpolates linearly on translation and along the shortest quaternion arc from `a` to `b`.
@@ -345,10 +381,10 @@ enum DptStatus dpt_pose3_inverse(const struct DptPose3 *pose, struct DptPose3 *o
  # Safety
  `a`, `b`, and `out_pose` must be non-null pointers to `DptPose3`.
  */
-enum DptStatus dpt_pose3_slerp(const struct DptPose3 *a,
-                               const struct DptPose3 *b,
-                               double alpha,
-                               struct DptPose3 *out_pose);
+DptStatus dpt_pose3_slerp(const struct DptPose3 *a,
+                          const struct DptPose3 *b,
+                          double alpha,
+                          struct DptPose3 *out_pose);
 
 /*
  Transforms a single 3D point `point_xyz` by `pose` (`R * p + t`).
@@ -357,9 +393,9 @@ enum DptStatus dpt_pose3_slerp(const struct DptPose3 *a,
  `pose`, `point_xyz`, and `out_xyz` must be non-null pointers (the coordinate arrays must
  point to 3 `double`s each; `point_xyz` and `out_xyz` may alias).
  */
-enum DptStatus dpt_pose3_transform_point(const struct DptPose3 *pose,
-                                         const double *point_xyz,
-                                         double *out_xyz);
+DptStatus dpt_pose3_transform_point(const struct DptPose3 *pose,
+                                    const double *point_xyz,
+                                    double *out_xyz);
 
 /*
  Converts `pose` into a row-major 4x4 homogeneous matrix (16 `double`s).
@@ -368,7 +404,7 @@ enum DptStatus dpt_pose3_transform_point(const struct DptPose3 *pose,
  `pose` and `out_row_major_4x4` must be non-null; `out_row_major_4x4` must point to
  writable storage for 16 `double`s.
  */
-enum DptStatus dpt_pose3_to_matrix4(const struct DptPose3 *pose, double *out_row_major_4x4);
+DptStatus dpt_pose3_to_matrix4(const struct DptPose3 *pose, double *out_row_major_4x4);
 
 /*
  Allocates and initializes a new preallocated `DptTree` according to `config`.
@@ -376,7 +412,7 @@ enum DptStatus dpt_pose3_to_matrix4(const struct DptPose3 *pose, double *out_row
  # Safety
  `config` and `out_tree` must be non-null. On failure, `*out_tree` is set to `NULL`.
  */
-enum DptStatus dpt_tree_new(const struct DptConfig *config, struct DptTree **out_tree);
+DptStatus dpt_tree_new(const struct DptConfig *config, struct DptTree **out_tree);
 
 /*
  Frees a `DptTree` previously returned by `dpt_tree_new` (safe no-op if `tree` is `NULL`).
@@ -393,7 +429,7 @@ void dpt_tree_free(struct DptTree *tree);
  # Safety
  `tree`, `name` (NUL-terminated C string), and `out_id` must be non-null.
  */
-enum DptStatus dpt_find_or_create_frame(struct DptTree *tree, const char *name, uint32_t *out_id);
+DptStatus dpt_find_or_create_frame(struct DptTree *tree, const char *name, uint32_t *out_id);
 
 /*
  Looks up an already-named frame by UTF-8 `name`, returning `DPT_ERR_UNKNOWN_FRAME` if absent.
@@ -401,7 +437,7 @@ enum DptStatus dpt_find_or_create_frame(struct DptTree *tree, const char *name, 
  # Safety
  `tree`, `name` (NUL-terminated C string), and `out_id` must be non-null.
  */
-enum DptStatus dpt_find_frame(const struct DptTree *tree, const char *name, uint32_t *out_id);
+DptStatus dpt_find_frame(const struct DptTree *tree, const char *name, uint32_t *out_id);
 
 /*
  Returns the deterministic 64-bit FNV-1a `FrameKey` for a registered `frame_id`.
@@ -409,7 +445,7 @@ enum DptStatus dpt_find_frame(const struct DptTree *tree, const char *name, uint
  # Safety
  `tree` and `out_key` must be non-null.
  */
-enum DptStatus dpt_frame_key(const struct DptTree *tree, uint32_t frame_id, uint64_t *out_key);
+DptStatus dpt_frame_key(const struct DptTree *tree, uint32_t frame_id, uint64_t *out_key);
 
 /*
  Computes the deterministic 64-bit FNV-1a `FrameKey` directly from a valid UTF-8 frame `name`.
@@ -417,7 +453,7 @@ enum DptStatus dpt_frame_key(const struct DptTree *tree, uint32_t frame_id, uint
  # Safety
  `name` (NUL-terminated C string) and `out_key` must be non-null.
  */
-enum DptStatus dpt_frame_key_from_name(const char *name, uint64_t *out_key);
+DptStatus dpt_frame_key_from_name(const char *name, uint64_t *out_key);
 
 /*
  Copies the NUL-terminated UTF-8 name of `frame_id` into `out_buf`.
@@ -429,11 +465,11 @@ enum DptStatus dpt_frame_key_from_name(const char *name, uint64_t *out_key);
  # Safety
  `tree`, `out_buf` (writable for `out_cap` bytes), and `out_len` must be non-null.
  */
-enum DptStatus dpt_frame_name(const struct DptTree *tree,
-                              uint32_t frame_id,
-                              char *out_buf,
-                              size_t out_cap,
-                              size_t *out_len);
+DptStatus dpt_frame_name(const struct DptTree *tree,
+                         uint32_t frame_id,
+                         char *out_buf,
+                         size_t out_cap,
+                         size_t *out_len);
 
 /*
  Records a timestamped dynamic transform `T_parent_child` at `stamp_ns`.
@@ -443,12 +479,12 @@ enum DptStatus dpt_frame_name(const struct DptTree *tree,
  # Safety
  `tree` and `pose` must be non-null. If `out_version` is non-null, it must be writable.
  */
-enum DptStatus dpt_set_dynamic(struct DptTree *tree,
-                               uint32_t parent_id,
-                               uint32_t child_id,
-                               int64_t stamp_ns,
-                               const struct DptPose3 *pose,
-                               uint64_t *out_version);
+DptStatus dpt_set_dynamic(struct DptTree *tree,
+                          uint32_t parent_id,
+                          uint32_t child_id,
+                          int64_t stamp_ns,
+                          const struct DptPose3 *pose,
+                          uint64_t *out_version);
 
 /*
  Records or hot-reloads a time-invariant static transform `T_parent_child`.
@@ -458,11 +494,11 @@ enum DptStatus dpt_set_dynamic(struct DptTree *tree,
  # Safety
  `tree` and `pose` must be non-null. If `out_version` is non-null, it must be writable.
  */
-enum DptStatus dpt_set_static(struct DptTree *tree,
-                              uint32_t parent_id,
-                              uint32_t child_id,
-                              const struct DptPose3 *pose,
-                              uint64_t *out_version);
+DptStatus dpt_set_static(struct DptTree *tree,
+                         uint32_t parent_id,
+                         uint32_t child_id,
+                         const struct DptPose3 *pose,
+                         uint64_t *out_version);
 
 /*
  Soft-tombstones the active edge between `frame_a` and `frame_b` at a newly bumped version.
@@ -472,10 +508,10 @@ enum DptStatus dpt_set_static(struct DptTree *tree,
  # Safety
  `tree` must be non-null. If `out_version` is non-null, it must be writable.
  */
-enum DptStatus dpt_remove_edge(struct DptTree *tree,
-                               uint32_t frame_a,
-                               uint32_t frame_b,
-                               uint64_t *out_version);
+DptStatus dpt_remove_edge(struct DptTree *tree,
+                          uint32_t frame_a,
+                          uint32_t frame_b,
+                          uint64_t *out_version);
 
 /*
  Reads the monotonically increasing mutation version of `tree`.
@@ -483,7 +519,7 @@ enum DptStatus dpt_remove_edge(struct DptTree *tree,
  # Safety
  `tree` and `out_version` must be non-null.
  */
-enum DptStatus dpt_current_version(const struct DptTree *tree, uint64_t *out_version);
+DptStatus dpt_current_version(const struct DptTree *tree, uint64_t *out_version);
 
 /*
  Resolves `T_target_source` (`p_target = T_target_source * p_source`) at `stamp_ns`.
@@ -493,13 +529,13 @@ enum DptStatus dpt_current_version(const struct DptTree *tree, uint64_t *out_ver
  # Safety
  `tree` and `out_pose` must be non-null.
  */
-enum DptStatus dpt_get(const struct DptTree *tree,
-                       uint32_t target_id,
-                       uint32_t source_id,
-                       int64_t stamp_ns,
-                       enum DptQueryMode mode,
-                       int64_t max_extrapolation_ns,
-                       struct DptPose3 *out_pose);
+DptStatus dpt_get(const struct DptTree *tree,
+                  uint32_t target_id,
+                  uint32_t source_id,
+                  int64_t stamp_ns,
+                  DptQueryMode mode,
+                  int64_t max_extrapolation_ns,
+                  struct DptPose3 *out_pose);
 
 /*
  Resolves `T_target_source` evaluated strictly against snapshot `version`.
@@ -509,14 +545,14 @@ enum DptStatus dpt_get(const struct DptTree *tree,
  # Safety
  `tree` and `out_pose` must be non-null.
  */
-enum DptStatus dpt_get_at_version(const struct DptTree *tree,
-                                  uint32_t target_id,
-                                  uint32_t source_id,
-                                  int64_t stamp_ns,
-                                  uint64_t version,
-                                  enum DptQueryMode mode,
-                                  int64_t max_extrapolation_ns,
-                                  struct DptPose3 *out_pose);
+DptStatus dpt_get_at_version(const struct DptTree *tree,
+                             uint32_t target_id,
+                             uint32_t source_id,
+                             int64_t stamp_ns,
+                             uint64_t version,
+                             DptQueryMode mode,
+                             int64_t max_extrapolation_ns,
+                             struct DptPose3 *out_pose);
 
 /*
  Resolves `T_target_source` using the newest available sample on every dynamic edge.
@@ -524,10 +560,10 @@ enum DptStatus dpt_get_at_version(const struct DptTree *tree,
  # Safety
  `tree` and `out_pose` must be non-null.
  */
-enum DptStatus dpt_get_latest(const struct DptTree *tree,
-                              uint32_t target_id,
-                              uint32_t source_id,
-                              struct DptPose3 *out_pose);
+DptStatus dpt_get_latest(const struct DptTree *tree,
+                         uint32_t target_id,
+                         uint32_t source_id,
+                         struct DptPose3 *out_pose);
 
 /*
  Validates and applies a `DPT1` binary wire packet to `tree`.
@@ -537,10 +573,10 @@ enum DptStatus dpt_get_latest(const struct DptTree *tree,
  # Safety
  `tree` and `bytes` (readable for `len` bytes) must be non-null.
  */
-enum DptStatus dpt_apply_wire_bytes(struct DptTree *tree,
-                                    const uint8_t *bytes,
-                                    size_t len,
-                                    size_t *out_applied);
+DptStatus dpt_apply_wire_bytes(struct DptTree *tree,
+                               const uint8_t *bytes,
+                               size_t len,
+                               size_t *out_applied);
 
 /*
  Computes the exact encoded `DPT1` wire byte length for `count` records of `kind`.
@@ -548,7 +584,7 @@ enum DptStatus dpt_apply_wire_bytes(struct DptTree *tree,
  # Safety
  `out_bytes` must be non-null.
  */
-enum DptStatus dpt_encoded_size(enum DptPacketKind kind, size_t count, size_t *out_bytes);
+DptStatus dpt_encoded_size(DptPacketKind kind, size_t count, size_t *out_bytes);
 
 /*
  Encodes `count` dynamic samples into `out_buf` (`DPT1` `DynamicBatch`).
@@ -560,11 +596,11 @@ enum DptStatus dpt_encoded_size(enum DptPacketKind kind, size_t count, size_t *o
  `out_buf` (writable for `out_cap` bytes) and `out_len` must be non-null.
  If `count > 0`, `samples` must point to `count` readable `DptWireSample` structs.
  */
-enum DptStatus dpt_encode_dynamic_batch(const struct DptWireSample *samples,
-                                        size_t count,
-                                        uint8_t *out_buf,
-                                        size_t out_cap,
-                                        size_t *out_len);
+DptStatus dpt_encode_dynamic_batch(const struct DptWireSample *samples,
+                                   size_t count,
+                                   uint8_t *out_buf,
+                                   size_t out_cap,
+                                   size_t *out_len);
 
 /*
  Encodes `count` static samples into `out_buf` (`DPT1` `StaticBatch`).
@@ -576,11 +612,11 @@ enum DptStatus dpt_encode_dynamic_batch(const struct DptWireSample *samples,
  `out_buf` (writable for `out_cap` bytes) and `out_len` must be non-null.
  If `count > 0`, `samples` must point to `count` readable `DptWireSample` structs.
  */
-enum DptStatus dpt_encode_static_batch(const struct DptWireSample *samples,
-                                       size_t count,
-                                       uint8_t *out_buf,
-                                       size_t out_cap,
-                                       size_t *out_len);
+DptStatus dpt_encode_static_batch(const struct DptWireSample *samples,
+                                  size_t count,
+                                  uint8_t *out_buf,
+                                  size_t out_cap,
+                                  size_t *out_len);
 
 /*
  Encodes `count` NUL-terminated UTF-8 frame names into a `DPT1` `FrameManifest` packet.
@@ -592,11 +628,11 @@ enum DptStatus dpt_encode_static_batch(const struct DptWireSample *samples,
  `out_buf` (writable for `out_cap` bytes) and `out_len` must be non-null.
  If `count > 0`, `names` must point to `count` non-null NUL-terminated C strings.
  */
-enum DptStatus dpt_encode_manifest(const char *const *names,
-                                   size_t count,
-                                   uint8_t *out_buf,
-                                   size_t out_cap,
-                                   size_t *out_len);
+DptStatus dpt_encode_manifest(const char *const *names,
+                              size_t count,
+                              uint8_t *out_buf,
+                              size_t out_cap,
+                              size_t *out_len);
 
 /*
  Encodes `count` edge-removal records into `out_buf` (`DPT1` `RemoveEdgeBatch`).
@@ -608,11 +644,11 @@ enum DptStatus dpt_encode_manifest(const char *const *names,
  `out_buf` (writable for `out_cap` bytes) and `out_len` must be non-null.
  If `count > 0`, `removals` must point to `count` readable `DptRemoveEdge` structs.
  */
-enum DptStatus dpt_encode_remove_batch(const struct DptRemoveEdge *removals,
-                                       size_t count,
-                                       uint8_t *out_buf,
-                                       size_t out_cap,
-                                       size_t *out_len);
+DptStatus dpt_encode_remove_batch(const struct DptRemoveEdge *removals,
+                                  size_t count,
+                                  uint8_t *out_buf,
+                                  size_t out_cap,
+                                  size_t *out_len);
 
 /*
  Loads static transforms from a `frames.yaml` file on disk into `tree`.
@@ -622,9 +658,7 @@ enum DptStatus dpt_encode_remove_batch(const struct DptRemoveEdge *removals,
  # Safety
  `tree` and `path` (NUL-terminated UTF-8 filesystem path) must be non-null.
  */
-enum DptStatus dpt_load_frames_yaml(struct DptTree *tree,
-                                    const char *path,
-                                    size_t *out_edges_loaded);
+DptStatus dpt_load_frames_yaml(struct DptTree *tree, const char *path, size_t *out_edges_loaded);
 
 /*
  Loads static mounts from a `dora-nav` `robot.yaml` file on disk into `tree`.
@@ -634,9 +668,9 @@ enum DptStatus dpt_load_frames_yaml(struct DptTree *tree,
  # Safety
  `tree` and `path` (NUL-terminated UTF-8 filesystem path) must be non-null.
  */
-enum DptStatus dpt_load_dora_nav_robot_yaml(struct DptTree *tree,
-                                            const char *path,
-                                            size_t *out_edges_loaded);
+DptStatus dpt_load_dora_nav_robot_yaml(struct DptTree *tree,
+                                       const char *path,
+                                       size_t *out_edges_loaded);
 
 /*
  Transforms `point_count` interleaved `[x, y, z]` `double` points in place from `source_id`
@@ -648,14 +682,14 @@ enum DptStatus dpt_load_dora_nav_robot_yaml(struct DptTree *tree,
  `tree` must be non-null. If `point_count > 0`, `points_xyz` must point to writable storage
  for `point_count * 3` `double`s.
  */
-enum DptStatus dpt_transform_points_f64(const struct DptTree *tree,
-                                        uint32_t target_id,
-                                        uint32_t source_id,
-                                        int64_t stamp_ns,
-                                        enum DptQueryMode mode,
-                                        int64_t max_extrapolation_ns,
-                                        double *points_xyz,
-                                        size_t point_count);
+DptStatus dpt_transform_points_f64(const struct DptTree *tree,
+                                   uint32_t target_id,
+                                   uint32_t source_id,
+                                   int64_t stamp_ns,
+                                   DptQueryMode mode,
+                                   int64_t max_extrapolation_ns,
+                                   double *points_xyz,
+                                   size_t point_count);
 
 #ifdef __cplusplus
 }  // extern "C"

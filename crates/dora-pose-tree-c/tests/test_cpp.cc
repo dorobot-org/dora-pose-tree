@@ -89,6 +89,14 @@ void test_review_focus_5_null_utf8_and_buffers() {
     assert(dpt_tree_new(&bad_cfg, &tree) == DPT_ERR_INVALID_ARGUMENT);
     assert(tree == nullptr);
 
+    DptConfig neg_extrap_cfg = cfg;
+    neg_extrap_cfg.default_max_extrapolation_ns = -1;
+    assert(dpt_tree_new(&neg_extrap_cfg, &tree) == DPT_ERR_INVALID_ARGUMENT);
+    assert(tree == nullptr);
+    neg_extrap_cfg.default_max_extrapolation_ns = -500;
+    assert(dpt_tree_new(&neg_extrap_cfg, &tree) == DPT_ERR_INVALID_ARGUMENT);
+    assert(tree == nullptr);
+
     assert(dpt_tree_new(&cfg, &tree) == DPT_OK);
     assert(tree != nullptr);
 
@@ -258,6 +266,31 @@ void test_review_focus_5_null_utf8_and_buffers() {
     // Invalid pose validation
     DptPose3 zero_quat{{0.0, 0.0, 0.0}, {0.0, 0.0, 0.0, 0.0}};
     assert(dpt_set_static(tree, map_id, map_id, &zero_quat, nullptr) == DPT_ERR_INVALID_POSE);
+
+    // Invalid enum discriminants and negative extrapolation tolerances (other than -1)
+    assert(std::strcmp(dpt_status_str(static_cast<DptStatus>(9999)), "unknown status") == 0);
+    assert(std::strcmp(dpt_status_str(static_cast<DptStatus>(-42)), "unknown status") == 0);
+
+    size_t sz_out = 0;
+    assert(dpt_encoded_size(static_cast<DptPacketKind>(99), 1, &sz_out) ==
+           DPT_ERR_INVALID_ARGUMENT);
+
+    assert(dpt_get(tree, map_id, map_id, 0, static_cast<DptQueryMode>(99),
+                   DPT_DEFAULT_EXTRAPOLATION, &pose) == DPT_ERR_INVALID_ARGUMENT);
+    assert(dpt_get_at_version(tree, map_id, map_id, 0, 0, static_cast<DptQueryMode>(99),
+                              DPT_DEFAULT_EXTRAPOLATION, &pose) == DPT_ERR_INVALID_ARGUMENT);
+    assert(dpt_transform_points_f64(tree, map_id, map_id, 0, static_cast<DptQueryMode>(99),
+                                    DPT_DEFAULT_EXTRAPOLATION, pts,
+                                    1) == DPT_ERR_INVALID_ARGUMENT);
+
+    assert(dpt_get(tree, map_id, map_id, 0, DPT_QUERY_INTERPOLATE, -2, &pose) ==
+           DPT_ERR_INVALID_ARGUMENT);
+    assert(dpt_get_at_version(tree, map_id, map_id, 0, 0, DPT_QUERY_INTERPOLATE, -100, &pose) ==
+           DPT_ERR_INVALID_ARGUMENT);
+    assert(dpt_transform_points_f64(tree, map_id, map_id, 0, DPT_QUERY_INTERPOLATE, -2, pts, 1) ==
+           DPT_ERR_INVALID_ARGUMENT);
+    assert(dpt_transform_points_f64(tree, map_id, map_id, 0, DPT_QUERY_INTERPOLATE, -2, nullptr,
+                                    0) == DPT_ERR_INVALID_ARGUMENT);
 
     dpt_tree_free(tree);
 }
@@ -578,6 +611,33 @@ void test_yaml_loaders_and_cpp17_raii() {
         caught = (err.status() == DPT_ERR_DISCONNECTED_FRAMES);
     }
     assert(caught);
+
+    // C++ QueryOptions rejects negative max_extrapolation_ns instead of clamping to 0
+    bool caught_neg_get = false;
+    try {
+        (void)moved_tree.get(ee, wrist_opt, 0, QueryOptions{QueryMode::Interpolate, -5});
+    } catch (const Error& err) {
+        caught_neg_get = (err.status() == DPT_ERR_INVALID_ARGUMENT);
+    }
+    assert(caught_neg_get);
+
+    bool caught_neg_ver = false;
+    try {
+        (void)moved_tree.get_at_version(ee, wrist_opt, 0, moved_tree.current_version(),
+                                        QueryOptions{QueryMode::Interpolate, -1});
+    } catch (const Error& err) {
+        caught_neg_ver = (err.status() == DPT_ERR_INVALID_ARGUMENT);
+    }
+    assert(caught_neg_ver);
+
+    bool caught_neg_pts = false;
+    try {
+        moved_tree.transform_points_f64(ee, wrist_opt, 0, pts,
+                                        QueryOptions{QueryMode::Interpolate, -10});
+    } catch (const Error& err) {
+        caught_neg_pts = (err.status() == DPT_ERR_INVALID_ARGUMENT);
+    }
+    assert(caught_neg_pts);
 
     std::remove(frames_path.c_str());
     std::remove(robot_path.c_str());
