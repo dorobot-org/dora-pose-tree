@@ -184,6 +184,28 @@ Re-run locally:
 cargo bench --workspace
 ```
 
+### Comparison vs. ROS 2 Humble `tf2` / `tf2_ros`
+
+Apples-to-apples in-memory benchmark on **Intel Core i7-8550U (Ubuntu 22.04 x86_64, ROS 2 Humble, `g++ -O3`, `rustc 1.99.0 --release`, Python 3.10)** using the identical Tracer Mini + B601 + D415 + D405 tree (5 s history: 50 Hz `map -> odom -> base_footprint`, 100 Hz `arm_base -> ee_link`, plus static mounts/optical frames) with verified machine-epsilon output parity (`5.55e-17` to `6.66e-16` max pose/point difference):
+
+#### C++17 (`-O3`): `dora-pose-tree` vs. `tf2::BufferCore` (zero DDS overhead)
+
+| Benchmark | ROS 2 `tf2::BufferCore` (mean / p99 / p99.9) | `dora-pose-tree` C++ `FrameId` (mean / p99 / p99.9) | `dora-pose-tree` C++ by name (mean / p99) | Speedup (`FrameId`) |
+| --- | ---: | ---: | ---: | ---: |
+| 1-hop (`arm_base -> ee_link`) | 870 ns / 2,675 ns / 5,454 ns | **285 ns** / **350 ns** / **634 ns** | 358 ns / 385 ns | **3.05×** mean (**7.6×** p99) |
+| 6-hop (`map -> wrist_d405_optical`) | 2,289 ns / 3,014 ns / 19,233 ns | **738 ns** / **819 ns** / **7,447 ns** | 872 ns / 1,041 ns | **3.10×** mean (**3.7×** p99) |
+| Set 100 dynamic transforms | 32.41 µs / 73.63 µs / 79.72 µs | **7.01 µs** / **11.35 µs** / **32.16 µs** | — | **4.62×** mean (**6.5×** p99) |
+| Ingest 100-sample `DPT1` wire batch | *(32.41 µs in-mem only, excl. CDR/DDS)* | **9.67 µs** / **29.47 µs** / **45.87 µs** | — | **3.35×** faster incl. wire decode |
+| 100k 3D points (`wrist_d405_optical -> arm_base`) | 180.9 µs / 404.4 µs / 408.2 µs | **161.0 µs** / **227.0 µs** / **251.7 µs** | — | **1.12×** mean (**1.8×** p99) |
+
+#### Python 3.10: `dora_pose_tree` (`abi3-py310`) vs. `tf2_ros.Buffer`
+
+| Benchmark | ROS 2 `tf2_ros.Buffer` (mean / p99) | `dora_pose_tree` Py `FrameId` (mean / p99) | `dora_pose_tree` Py by name (mean / p99) | Speedup (`FrameId`) |
+| --- | ---: | ---: | ---: | ---: |
+| 1-hop (`arm_base -> ee_link`) | 26.82 µs / 63.07 µs | **0.64 µs** / **0.69 µs** | 3.11 µs / 7.09 µs | **41.6×** mean (**91×** p99) |
+| 6-hop (`map -> wrist_d405_optical`) | 30.46 µs / 69.47 µs | **1.17 µs** / **1.33 µs** | 3.90 µs / 10.18 µs | **26.1×** mean (**52×** p99) |
+| 100k NumPy `(N, 3)` points | 4.32 ms / 5.72 ms *(NumPy `pts @ R.T + t`)* | **0.27 ms** / **0.93 ms** *(p50 **0.22 ms**, `inplace=True`)* | — | **16.1×** mean (**19.4×** p50) |
+
 ## Verification Suite
 
 ```bash
