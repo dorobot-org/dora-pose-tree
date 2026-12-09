@@ -18,6 +18,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -97,6 +98,11 @@ def main() -> int:
     expected_prerelease = "-" in version
     pep440 = cargo_to_pep440(version)
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if not token:
+        try:
+            token = subprocess.check_output(["gh", "auth", "token"], text=True, stderr=subprocess.DEVNULL).strip()
+        except Exception:
+            token = None
 
     print(f"Verifying GitHub Release {args.repo}@{tag} (PEP 440: {pep440}, prerelease={expected_prerelease})")
     release = fetch_release(args.repo, tag, token)
