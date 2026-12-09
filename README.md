@@ -4,6 +4,10 @@ Pure-Rust, zero-allocation, time-indexed SE(3) transform tree for the Dora robot
 
 `dora-pose-tree` provides a ROS-free, C++/Eigen-free coordinate transform tree with exact nanosecond timestamp interpolation, versioned snapshots, static and dynamic edges, zero-copy `DPT1` binary wire transport, optional Zenoh `1.x` per-edge replication, C11/C++17 RAII bindings, and PyO3 `abi3-py310` Python/NumPy bindings.
 
+<p align="center">
+  <img src="docs/media/tracer_b601_tf.gif" alt="dora-pose-tree live 3D SE(3) transform tree on Tracer Mini + ReBot B601 + D415 + D405" width="900" />
+</p>
+
 ## Architecture & Workspace Crates
 
 Every process embeds a lightweight, preallocated local `PoseTree` (~2.6 MiB default arena split across static and dynamic edge rings) and synchronizes updates across processes or boards via fixed-layout `#[repr(C)]` `bytemuck::Pod` `DPT1` binary packets:
@@ -16,6 +20,22 @@ Every process embeds a lightweight, preallocated local `PoseTree` (~2.6 MiB defa
 | [`dora-pose-tree-c`](crates/dora-pose-tree-c) | C11 ABI (`cdylib`/`staticlib`), `cbindgen` header [`dora_pose_tree.h`](crates/dora-pose-tree-c/include/dora_pose_tree.h), header-only C++17 RAII wrapper [`dora_pose_tree.hpp`](crates/dora-pose-tree-c/include/dora_pose_tree.hpp), optional [`dora_pose_tree_eigen.hpp`](crates/dora-pose-tree-c/include/dora_pose_tree_eigen.hpp) |
 | [`dora-pose-tree-py`](crates/dora-pose-tree-py) | PyO3 `abi3-py310` Python module (`dora_pose_tree`) with zero-copy NumPy `(N, 3)` batch point transforms and buffer-protocol `apply_wire_bytes` |
 | [`tracer-b601-example`](examples/tracer_b601) | Tracer Mini + ReBot B601 + elevated mast D415 + dorsal wrist D405 end-to-end validation scenario |
+
+### Visual Tour by Crate
+
+- **`dora-pose-tree` & `examples/tracer_b601`** *(shown above)* — Pure-Rust zero-alloc SE(3) `PoseTree` evaluating a 50 Hz mobile base (`map → odom → base_footprint`), 100 Hz 6-DOF arm (`arm_base → ee_link`), elevated mast D415, and dorsal wrist D405 optical frustums with exact nanosecond SLERP interpolation.
+
+- **`dora-pose-tree-wire`** — Zero-copy `#[repr(C)]` little-endian `DPT1` binary framing (`TfPacketHeader` 16 B + `TfWireSample` 80 B) cast directly via `bytemuck::try_cast_slice` into the consumer's preallocated ring arena:
+
+  ![dora-pose-tree-wire zero-copy DPT1 wire protocol animation](docs/media/wire_dpt1_zero_copy.gif)
+
+- **`dora-pose-tree-sync`** — Per-edge Zenoh `1.x` static-TF authority cache (`dora-tf-zenoh-bridge`), live hand-eye calibration hot-reload, late-joiner catch-up, and `get_at_version(v_before)` snapshot isolation:
+
+  ![dora-pose-tree-sync Zenoh 1.x replication and calibration hot-reload animation](docs/media/zenoh_sync_hot_reload.gif)
+
+- **`dora-pose-tree-py` & `dora-pose-tree-c`** — Zero-copy in-place NumPy `(N, 3)` batch point-cloud transforms (`wrist_d405_optical → arm_base`) paired with measured speedups over ROS 2 Humble `tf2` / `tf2_ros`:
+
+  ![dora-pose-tree-py and dora-pose-tree-c zero-copy point cloud transform and ROS 2 tf2 speedup animation](docs/media/bindings_points_bench.gif)
 
 ### Key Design Guarantees
 
@@ -165,6 +185,31 @@ cargo run -p dora-pose-tree-sync --features zenoh --bin dora-tf-zenoh-bridge -- 
   --robot-id tracer_b601 \
   --robot-yaml examples/tracer_b601/robot.yaml \
   --frames-yaml examples/tracer_b601/frames.yaml
+```
+
+## TF Animation Tool (`tools/tf_animator.py`)
+
+Render 3D coordinate frame triads with glowing motion trails and camera frustums into `.gif` or `.mp4` directly from `dora_pose_tree` — **no ROS 2 installation required**.
+
+Install optional visualization dependencies into the venv where `dora_pose_tree` is installed (`ffmpeg` is only required for `.mp4` output; `eclipse-zenoh` is only required for `--zenoh`):
+
+```bash
+pip install matplotlib pillow
+```
+
+```bash
+# 1. Built-in Tracer Mini + B601 + D415 + D405 scenario
+python3 tools/tf_animator.py --demo -d 4 -f map -o tf_demo.gif --fps 16
+python3 tools/tf_animator.py --demo -d 8 -f odom --keep base_footprint arm_base ee_link wrist_d405_optical -o tf_arm.mp4 --fps 30
+
+# 2. Replay a length-prefixed (u32 LE) DPT1 binary capture recorded from Dora or Zenoh
+python3 tools/tf_animator.py --dpt1-log capture.dpt1 -f map -o replay.gif --fps 20
+
+# 3. Record a live Zenoh 1.x stream (dora/tf/<robot_id>/**) and export MP4 or GIF
+python3 tools/tf_animator.py --zenoh --robot-id tracer_b601 -d 10 -f map -o live.mp4 --fps 30
+
+# Regenerate all crate README animations from live dora_pose_tree queries
+python3 tools/generate_crate_gifs.py
 ```
 
 ## Benchmarks
