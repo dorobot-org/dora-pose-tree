@@ -4,6 +4,7 @@ members = [
     "crates/dora-pose-tree",
     "crates/dora-pose-tree-wire",
     "crates/dora-pose-tree-sync",
+    "crates/dora-pose-tree-c",
 ]
 
 [workspace.package]

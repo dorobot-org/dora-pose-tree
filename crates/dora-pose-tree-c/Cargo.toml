@@ -1,0 +1,21 @@
+[package]
+name = "dora-pose-tree-c"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "C11 ABI and C++17 RAII bindings for dora-pose-tree"
+build = "build.rs"
+
+[lib]
+name = "dora_pose_tree_c"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+bytemuck = { workspace = true }
+dora-pose-tree = { path = "../dora-pose-tree" }
+dora-pose-tree-wire = { path = "../dora-pose-tree-wire" }
+
+[build-dependencies]
+cbindgen = { version = "0.29", default-features = false }
