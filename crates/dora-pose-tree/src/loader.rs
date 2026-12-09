@@ -13,7 +13,6 @@ use serde::Deserialize;
 use crate::error::PoseTreeError;
 use crate::frame::FrameId;
 use crate::math::Pose3;
-use crate::storage::PoseTreeArena;
 use crate::tree::PoseTree;
 
 /// A validated static transform entry parsed from a configuration file.
@@ -200,30 +199,24 @@ pub fn apply_static_specs(
     tree: &PoseTree,
     specs: &[StaticTransformSpec],
 ) -> Result<Vec<(FrameId, FrameId)>, LoaderError> {
-    for spec in specs {
-        PoseTreeArena::validate_frame_name(&spec.parent)?;
-        PoseTreeArena::validate_frame_name(&spec.child)?;
-        if spec.optical {
-            let optical_name = format!("{}_optical", spec.child);
-            PoseTreeArena::validate_frame_name(&optical_name)?;
+    let optical_names: Vec<Option<String>> = specs
+        .iter()
+        .map(|spec| spec.optical.then(|| format!("{}_optical", spec.child)))
+        .collect();
+
+    let mut flat_entries = Vec::with_capacity(specs.len() * 2);
+    for (spec, optical_name) in specs.iter().zip(&optical_names) {
+        flat_entries.push((spec.parent.as_str(), spec.child.as_str(), spec.pose));
+        if let Some(opt_name) = optical_name {
+            flat_entries.push((
+                spec.child.as_str(),
+                opt_name.as_str(),
+                Pose3::BODY_TO_OPTICAL,
+            ));
         }
     }
 
-    let mut registered = Vec::with_capacity(specs.len());
-    for spec in specs {
-        let parent_id = tree.find_or_create_frame(&spec.parent)?;
-        let child_id = tree.find_or_create_frame(&spec.child)?;
-        tree.set_static(parent_id, child_id, spec.pose)?;
-        registered.push((parent_id, child_id));
-
-        if spec.optical {
-            let optical_name = format!("{}_optical", spec.child);
-            let optical_id = tree.find_or_create_frame(&optical_name)?;
-            tree.set_static(child_id, optical_id, Pose3::BODY_TO_OPTICAL)?;
-            registered.push((child_id, optical_id));
-        }
-    }
-    Ok(registered)
+    Ok(tree.set_static_batch_named(&flat_entries)?)
 }
 
 /// Parses and registers static mounts from a `frames.yaml` string into `tree`.

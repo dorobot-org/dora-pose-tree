@@ -97,6 +97,14 @@ impl PoseTree {
         self.inner.write().set_static(parent, child, pose)
     }
 
+    #[cfg(feature = "yaml")]
+    pub(crate) fn set_static_batch_named(
+        &self,
+        entries: &[(&str, &str, Pose3)],
+    ) -> Result<Vec<(FrameId, FrameId)>, PoseTreeError> {
+        self.inner.write().set_static_batch_named(entries)
+    }
+
     /// Soft-tombstones the active edge between `a` and `b` at a newly bumped version.
     pub fn remove_edge(&self, a: FrameId, b: FrameId) -> Result<u64, PoseTreeError> {
         self.inner.write().remove_edge(a, b)

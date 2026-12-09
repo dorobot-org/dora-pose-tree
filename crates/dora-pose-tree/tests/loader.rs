@@ -418,6 +418,10 @@ fn test_loader_error_cases() {
         err,
         LoaderError::Tree(PoseTreeError::CycleDetected)
     ));
+    assert!(tree.find_frame("a").is_none());
+    assert!(tree.find_frame("b").is_none());
+    assert!(tree.find_frame("c").is_none());
+    assert_eq!(tree.current_version(), 0);
 
     // Missing file -> Io
     let missing = temp_yaml_path("does_not_exist");
@@ -446,4 +450,138 @@ fn test_loader_error_cases() {
         LoaderError::Tree(PoseTreeError::InvalidFrameName)
     ));
     assert!(tree_name_check.find_frame("ok_parent").is_none());
+}
+
+#[test]
+fn test_loader_batch_atomicity_on_cycle_capacity_and_kind_mismatch() {
+    // 1. Cycle after prior valid edges leaves existing tree completely untouched.
+    let tree = PoseTree::new(PoseTreeConfig::default());
+    let map = tree.find_or_create_frame("map").unwrap();
+    let odom = tree.find_or_create_frame("odom").unwrap();
+    let initial_pose = Pose3::from_xyz_rpy([1.0, 2.0, 0.0], [0.0, 0.0, 0.25]).unwrap();
+    tree.set_static(map, odom, initial_pose).unwrap();
+    let v_before = tree.current_version();
+
+    let cyclic_batch = r#"
+transforms:
+  - parent: odom
+    child: new_mount
+    xyz: [0.2, 0.0, 0.1]
+    optical: true
+  - parent: new_mount
+    child: leaf_sensor
+    xyz: [0.0, 0.1, 0.0]
+  - parent: leaf_sensor
+    child: odom
+    xyz: [0.0, 0.0, 0.0]
+"#;
+    let err = load_frames_yaml_str(&tree, cyclic_batch).unwrap_err();
+    assert!(matches!(
+        err,
+        LoaderError::Tree(PoseTreeError::CycleDetected)
+    ));
+    assert_eq!(tree.current_version(), v_before);
+    assert!(tree.find_frame("new_mount").is_none());
+    assert!(tree.find_frame("new_mount_optical").is_none());
+    assert!(tree.find_frame("leaf_sensor").is_none());
+    assert_pose_close(
+        &tree.get(map, odom, 0, default_opts()).unwrap(),
+        &initial_pose,
+        1e-12,
+    );
+
+    // 2. Static edge capacity overflow (including optical: true extra edge) is atomic.
+    let small_edge_tree = PoseTree::new(PoseTreeConfig {
+        max_frames: 16,
+        max_static_edges: 2,
+        max_static_history: 4,
+        max_dynamic_edges: 2,
+        max_samples_per_edge: 8,
+        default_max_extrapolation_ns: 0,
+    });
+    let r0 = small_edge_tree.find_or_create_frame("root").unwrap();
+    let c0 = small_edge_tree.find_or_create_frame("existing").unwrap();
+    small_edge_tree
+        .set_static(r0, c0, Pose3::identity())
+        .unwrap();
+    let v_small = small_edge_tree.current_version();
+
+    let overflow_edges_yaml = r#"
+- parent: root
+  child: cam
+  xyz: [0.1, 0.0, 0.2]
+  optical: true
+"#;
+    let err = load_frames_yaml_str(&small_edge_tree, overflow_edges_yaml).unwrap_err();
+    assert!(matches!(
+        err,
+        LoaderError::Tree(PoseTreeError::CapacityExceeded)
+    ));
+    assert_eq!(small_edge_tree.current_version(), v_small);
+    assert!(small_edge_tree.find_frame("cam").is_none());
+    assert!(small_edge_tree.find_frame("cam_optical").is_none());
+
+    // 3. Frame capacity overflow in dora-nav robot.yaml is atomic.
+    let small_frame_tree = PoseTree::new(PoseTreeConfig {
+        max_frames: 3,
+        max_static_edges: 8,
+        max_static_history: 4,
+        max_dynamic_edges: 1,
+        max_samples_per_edge: 8,
+        default_max_extrapolation_ns: 0,
+    });
+    let base_a = small_frame_tree.find_or_create_frame("anchor").unwrap();
+    let base_b = small_frame_tree
+        .find_or_create_frame("anchor_child")
+        .unwrap();
+    small_frame_tree
+        .set_static(base_a, base_b, Pose3::identity())
+        .unwrap();
+    let v_frame = small_frame_tree.current_version();
+
+    let robot_overflow = r#"
+sensors:
+  lidar:
+    mount:
+      xyz: [0.1, 0.0, 0.3]
+      rpy: [0.0, 0.0, 0.0]
+"#;
+    let err = load_dora_nav_robot_yaml_str(&small_frame_tree, robot_overflow).unwrap_err();
+    assert!(matches!(
+        err,
+        LoaderError::Tree(PoseTreeError::CapacityExceeded)
+    ));
+    assert_eq!(small_frame_tree.current_version(), v_frame);
+    assert!(small_frame_tree.find_frame("base_footprint").is_none());
+    assert!(small_frame_tree.find_frame("base_link").is_none());
+    assert!(small_frame_tree.find_frame("lidar").is_none());
+
+    // 4. EdgeKindMismatch mid-batch leaves earlier batch frames/edges uncommitted and dynamic edge intact.
+    let dyn_tree = PoseTree::new(PoseTreeConfig::default());
+    let f_base = dyn_tree.find_or_create_frame("base").unwrap();
+    let f_arm = dyn_tree.find_or_create_frame("arm").unwrap();
+    let dyn_pose = Pose3::from_xyz_rpy([0.5, -0.1, 0.2], [0.0, 0.0, 0.4]).unwrap();
+    dyn_tree.set(f_base, f_arm, 1_000, dyn_pose).unwrap();
+    let v_dyn = dyn_tree.current_version();
+
+    let kind_mismatch_yaml = r#"
+- parent: base
+  child: new_mast
+  xyz: [0.0, 0.0, 0.8]
+- parent: base
+  child: arm
+  xyz: [0.0, 0.0, 0.0]
+"#;
+    let err = load_frames_yaml_str(&dyn_tree, kind_mismatch_yaml).unwrap_err();
+    assert!(matches!(
+        err,
+        LoaderError::Tree(PoseTreeError::EdgeKindMismatch)
+    ));
+    assert_eq!(dyn_tree.current_version(), v_dyn);
+    assert!(dyn_tree.find_frame("new_mast").is_none());
+    assert_pose_close(
+        &dyn_tree.get(f_base, f_arm, 1_000, default_opts()).unwrap(),
+        &dyn_pose,
+        1e-12,
+    );
 }

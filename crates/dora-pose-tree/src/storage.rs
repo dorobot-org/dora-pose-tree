@@ -5,6 +5,16 @@ use crate::math::Pose3;
 
 pub(crate) const NONE_IDX: u32 = u32::MAX;
 
+#[cfg(feature = "yaml")]
+#[inline]
+fn dsu_find(parent: &mut [usize], mut x: usize) -> usize {
+    while parent[x] != x {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+    }
+    x
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EdgeKind {
     Static,
@@ -626,6 +636,126 @@ impl PoseTreeArena {
         self.activate_edge_slot(slot_idx, parent, child, new_ver);
         self.push_static_sample(slot_idx, new_ver, pose);
         Ok(new_ver)
+    }
+
+    #[cfg(feature = "yaml")]
+    fn resolve_virtual_frame<'a>(
+        &self,
+        name: &'a str,
+        pending_frames: &mut std::collections::HashMap<FrameKey, (usize, &'a str)>,
+        new_frame_count: &mut usize,
+    ) -> Result<usize, PoseTreeError> {
+        Self::validate_frame_name(name)?;
+        let key = FrameKey::from_name(name);
+        if let Ok(existing_id) = self.lookup_key(key) {
+            let slot = &self.frames[existing_id.0 as usize];
+            if slot.name_len != 0 && !slot.matches_name(name) {
+                return Err(PoseTreeError::KeyCollision);
+            }
+            return Ok(existing_id.0 as usize);
+        }
+        if let Some(&(v_id, prev_name)) = pending_frames.get(&key) {
+            if prev_name != name {
+                return Err(PoseTreeError::KeyCollision);
+            }
+            return Ok(v_id);
+        }
+        let total_frames = self.num_frames + *new_frame_count;
+        if total_frames >= self.config.max_frames || total_frames >= u32::MAX as usize {
+            return Err(PoseTreeError::CapacityExceeded);
+        }
+        let v_id = total_frames;
+        *new_frame_count += 1;
+        pending_frames.insert(key, (v_id, name));
+        Ok(v_id)
+    }
+
+    /// Atomically validates and commits a batch of named static transforms.
+    ///
+    /// On any error (invalid pose/name, hash collision, edge kind mismatch, cycle, or frame/edge
+    /// capacity exhaustion), `self` is left completely untouched.
+    #[cfg(feature = "yaml")]
+    pub(crate) fn set_static_batch_named(
+        &mut self,
+        entries: &[(&str, &str, Pose3)],
+    ) -> Result<Vec<(FrameId, FrameId)>, PoseTreeError> {
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
+        if self.config.max_static_history == 0 {
+            return Err(PoseTreeError::CapacityExceeded);
+        }
+
+        let mut pending_frames = std::collections::HashMap::new();
+        let mut new_frame_count = 0usize;
+        let mut resolved = Vec::with_capacity(entries.len());
+
+        for &(parent_name, child_name, raw_pose) in entries {
+            let pose = Pose3::new(raw_pose.translation, raw_pose.rotation)?;
+            let u =
+                self.resolve_virtual_frame(parent_name, &mut pending_frames, &mut new_frame_count)?;
+            let v =
+                self.resolve_virtual_frame(child_name, &mut pending_frames, &mut new_frame_count)?;
+            if u == v {
+                return Err(PoseTreeError::CycleDetected);
+            }
+            resolved.push((u, v, pose));
+        }
+
+        let total_frames = self.num_frames + new_frame_count;
+        let mut dsu: Vec<usize> = (0..total_frames).collect();
+        for e in &self.edges {
+            if e.is_active() {
+                let ru = dsu_find(&mut dsu, e.parent.0 as usize);
+                let rv = dsu_find(&mut dsu, e.child.0 as usize);
+                if ru != rv {
+                    dsu[ru] = rv;
+                }
+            }
+        }
+
+        let mut batch_new_edges = std::collections::HashSet::new();
+        for &(u, v, _) in &resolved {
+            if u < self.num_frames && v < self.num_frames {
+                if let Some(edge_idx) = self.find_active_edge(FrameId(u as u32), FrameId(v as u32))
+                {
+                    if self.edges[edge_idx].kind != EdgeKind::Static {
+                        return Err(PoseTreeError::EdgeKindMismatch);
+                    }
+                    continue;
+                }
+            }
+
+            let pair = if u < v { (u, v) } else { (v, u) };
+            if batch_new_edges.contains(&pair) {
+                continue;
+            }
+
+            let ru = dsu_find(&mut dsu, u);
+            let rv = dsu_find(&mut dsu, v);
+            if ru == rv {
+                return Err(PoseTreeError::CycleDetected);
+            }
+            dsu[ru] = rv;
+            batch_new_edges.insert(pair);
+        }
+
+        let available_static_slots = self.edges[..self.config.max_static_edges]
+            .iter()
+            .filter(|e| !e.is_active())
+            .count();
+        if batch_new_edges.len() > available_static_slots {
+            return Err(PoseTreeError::CapacityExceeded);
+        }
+
+        let mut registered = Vec::with_capacity(entries.len());
+        for (&(parent_name, child_name, _), &(_, _, pose)) in entries.iter().zip(&resolved) {
+            let parent_id = self.find_or_create_frame(parent_name)?;
+            let child_id = self.find_or_create_frame(child_name)?;
+            self.set_static(parent_id, child_id, pose)?;
+            registered.push((parent_id, child_id));
+        }
+        Ok(registered)
     }
 
     pub fn set_dynamic(
