@@ -7,6 +7,12 @@ license.workspace = true
 repository.workspace = true
 description = "Pure-Rust zero-allocation time-indexed SE(3) transform tree for the Dora robotics ecosystem"
 
+[features]
+default = ["yaml"]
+yaml = ["dep:serde", "dep:serde_yaml"]
+
 [dependencies]
 bytemuck = { workspace = true }
 parking_lot = { workspace = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_yaml = { version = "0.9", optional = true }
