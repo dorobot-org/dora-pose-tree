@@ -1,0 +1,15 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "dora-pose-tree"
+version = "0.1.0"
+description = "Zero-allocation time-indexed SE(3) transform tree for the Dora robotics ecosystem"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = ["numpy>=1.24"]
+
+[tool.maturin]
+module-name = "dora_pose_tree"
+features = ["extension-module"]
