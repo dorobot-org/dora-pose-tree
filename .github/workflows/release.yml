@@ -1,0 +1,289 @@
+name: Release (Ubuntu 22.04 AMD64 & ARM64)
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      # Pre-release tags (e.g. v0.1.0-rc.1, v0.2.0-alpha.1, v0.2.0-beta.1).
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+  # Manual re-run of a release against an existing release tag.
+  # Select a release *tag* as the ref — `check-version` refuses branches.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHON_VERSION: "3.10"
+
+jobs:
+  # ── 0. Fail fast if the tag does not match [workspace.package].version ────
+  check-version:
+    name: Verify tag matches workspace version
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare tag with workspace version
+        id: meta
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "::error::run this workflow against a release tag; got $GITHUB_REF_TYPE '$GITHUB_REF_NAME'"
+            exit 1
+          fi
+          tag_version="${GITHUB_REF_NAME#v}"
+          crate_version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "dora-pose-tree") | .version')
+          if [ "$tag_version" != "$crate_version" ]; then
+            echo "::error::tag v$tag_version does not match [workspace.package].version ($crate_version) — bump Cargo.toml before tagging"
+            exit 1
+          fi
+          if [[ "$tag_version" == *-* ]]; then
+            is_prerelease="true"
+          else
+            is_prerelease="false"
+          fi
+          echo "version=$tag_version" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$is_prerelease" >> "$GITHUB_OUTPUT"
+          echo "Verified tag v$tag_version (prerelease=$is_prerelease)"
+
+  # ── 1. Build standalone Zenoh TF bridge binaries (Ubuntu 22.04 AMD64/ARM64)
+  dist-bridge:
+    name: Build dora-tf-zenoh-bridge (${{ matrix.target }})
+    needs: check-version
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu }
+          - { target: aarch64-unknown-linux-gnu }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: bridge-${{ matrix.target }}
+      - name: Install cross-compilation toolchain (aarch64-linux)
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: Build dora-tf-zenoh-bridge for ${{ matrix.target }}
+        run: |
+          cargo build -p dora-pose-tree-sync --features zenoh --bin dora-tf-zenoh-bridge \
+            --release --target ${{ matrix.target }}
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+          AR_aarch64_unknown_linux_gnu: aarch64-linux-gnu-ar
+      - name: Smoke-test native x86_64 binary
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: target/x86_64-unknown-linux-gnu/release/dora-tf-zenoh-bridge --help
+      - name: Package binary archive
+        run: |
+          set -euo pipefail
+          PKG="dora-tf-zenoh-bridge-${{ matrix.target }}"
+          mkdir -p "artifacts/${PKG}"
+          cp "target/${{ matrix.target }}/release/dora-tf-zenoh-bridge" "artifacts/${PKG}/dora-tf-zenoh-bridge"
+          cp LICENSE "artifacts/${PKG}/LICENSE"
+          tar czf "artifacts/${PKG}.tar.gz" -C artifacts "${PKG}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-bridge-${{ matrix.target }}
+          path: artifacts/dora-tf-zenoh-bridge-*.tar.gz
+
+  # ── 2. Build C11 / C++17 SDK archives (Ubuntu 22.04 AMD64/ARM64) ──────────
+  c-cpp-libraries:
+    name: Build C/C++ SDK (${{ matrix.target }})
+    needs: check-version
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu }
+          - { target: aarch64-unknown-linux-gnu }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: c-cpp-${{ matrix.target }}
+      - name: Install cross-compilation toolchain (aarch64-linux)
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: Build dora-pose-tree-c for ${{ matrix.target }}
+        run: |
+          cargo build -p dora-pose-tree-c --release --target ${{ matrix.target }}
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+          AR_aarch64_unknown_linux_gnu: aarch64-linux-gnu-ar
+      - name: Verify cbindgen header is up to date
+        run: git diff --exit-code crates/dora-pose-tree-c/include/dora_pose_tree.h
+      - name: Smoke-test C11/C++17 library linkage
+        run: |
+          set -euo pipefail
+          STATIC_LIB="target/${{ matrix.target }}/release/libdora_pose_tree_c.a"
+          if [ "${{ matrix.target }}" = "x86_64-unknown-linux-gnu" ]; then
+            c++ -std=c++17 -Wall -Wextra -Werror \
+              -Icrates/dora-pose-tree-c/include \
+              crates/dora-pose-tree-c/tests/test_cpp.cc \
+              "$STATIC_LIB" -lpthread -ldl -lm \
+              -o "${RUNNER_TEMP}/test_dpt_cpp"
+            "${RUNNER_TEMP}/test_dpt_cpp"
+          else
+            aarch64-linux-gnu-g++ -std=c++17 -Wall -Wextra -Werror \
+              -Icrates/dora-pose-tree-c/include \
+              crates/dora-pose-tree-c/tests/test_cpp.cc \
+              "$STATIC_LIB" -lpthread -ldl -lm \
+              -o "${RUNNER_TEMP}/test_dpt_cpp_aarch64"
+            file "${RUNNER_TEMP}/test_dpt_cpp_aarch64" | grep -qi "ARM aarch64"
+          fi
+      - name: Stage and archive C/C++ SDK
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.check-version.outputs.version }}"
+          PKG="dora-pose-tree-c-cpp-${{ matrix.target }}"
+          mkdir -p "artifacts/${PKG}/include" "artifacts/${PKG}/lib/pkgconfig"
+          cp "target/${{ matrix.target }}/release/libdora_pose_tree_c.a" "artifacts/${PKG}/lib/"
+          cp "target/${{ matrix.target }}/release/libdora_pose_tree_c.so" "artifacts/${PKG}/lib/"
+          cp crates/dora-pose-tree-c/include/dora_pose_tree.h "artifacts/${PKG}/include/"
+          cp crates/dora-pose-tree-c/include/dora_pose_tree.hpp "artifacts/${PKG}/include/"
+          cp crates/dora-pose-tree-c/include/dora_pose_tree_eigen.hpp "artifacts/${PKG}/include/"
+          cp LICENSE "artifacts/${PKG}/LICENSE"
+          cat > "artifacts/${PKG}/lib/pkgconfig/dora-pose-tree.pc" <<EOF
+          prefix=/usr/local
+          exec_prefix=\${prefix}
+          libdir=\${exec_prefix}/lib
+          includedir=\${prefix}/include
+
+          Name: dora-pose-tree
+          Description: Pure-Rust zero-allocation SE(3) transform tree C11/C++17 library
+          Version: ${VERSION}
+          Libs: -L\${libdir} -ldora_pose_tree_c -lpthread -ldl -lm
+          Cflags: -I\${includedir}
+          EOF
+          tar czf "artifacts/${PKG}.tar.gz" -C artifacts "${PKG}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: c-cpp-sdk-${{ matrix.target }}
+          path: artifacts/dora-pose-tree-c-cpp-*.tar.gz
+
+  # ── 3. Build Python abi3-py310 wheels (Linux AMD64/ARM64) & sdist ─────────
+  wheels:
+    name: Build Python wheel (${{ matrix.arch }})
+    needs: check-version
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build manylinux_2_28 abi3-py310 wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.arch }}
+          manylinux: manylinux_2_28
+          args: --release --out dist --zig
+          sccache: "false"
+          working-directory: crates/dora-pose-tree-py
+      - name: Smoke-test x86_64 wheel with pytest
+        if: matrix.arch == 'x86_64'
+        run: |
+          set -euo pipefail
+          python -m venv "${RUNNER_TEMP}/wheel-test"
+          "${RUNNER_TEMP}/wheel-test/bin/python" -m pip install --upgrade pip pytest
+          "${RUNNER_TEMP}/wheel-test/bin/python" -m pip install crates/dora-pose-tree-py/dist/*.whl
+          "${RUNNER_TEMP}/wheel-test/bin/pytest" crates/dora-pose-tree-py/tests/test_pose_tree.py -v
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-wheel-${{ matrix.arch }}
+          path: crates/dora-pose-tree-py/dist/*.whl
+
+  sdist:
+    name: Build Python sdist
+    needs: check-version
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build sdist
+        uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+          working-directory: crates/dora-pose-tree-py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-sdist
+          path: crates/dora-pose-tree-py/dist/*.tar.gz
+
+  # ── 4. Create GitHub Release (Pre-release or Stable) with checksums ───────
+  github-release:
+    name: Create GitHub Release
+    needs: [check-version, dist-bridge, c-cpp-libraries, wheels, sdist]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+          path: release-assets/
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+      - name: Generate changelog
+        uses: orhun/git-cliff-action@v4
+        id: cliff
+        with:
+          config: cliff.toml
+          args: --latest --strip header
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: "dora-pose-tree ${{ github.ref_name }}"
+          body: ${{ steps.cliff.outputs.content }}
+          prerelease: ${{ needs.check-version.outputs.is_prerelease == 'true' }}
+          make_latest: ${{ needs.check-version.outputs.is_prerelease == 'true' && 'false' || 'true' }}
+          files: release-assets/*
+
+  # ── 5. Fail loudly if any expected Ubuntu 22.04 AMD64/ARM64 asset is absent
+  verify-release:
+    name: Verify release completeness
+    needs: [check-version, github-release]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Verify GitHub Release assets and prerelease flag
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/release/verify-release.py \
+            --version "${{ needs.check-version.outputs.version }}" \
+            --repo "$GITHUB_REPOSITORY"

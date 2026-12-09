@@ -1,4 +1,10 @@
+<p align="center">
+  <strong>English</strong> | <a href="README.zh-CN.md">中文</a>
+</p>
+
 # dora-pose-tree
+
+> `dora-pose-tree` replaces ROS 2 `tf2` with a pure-Rust, zero-heap-allocation, zero-copy `DPT1` wire, ROS-free SE(3) transform tree — delivering **3–4.6× faster** C++ lookups/writes (up to **7.6×** at p99) and **16–41× faster** Python queries & 100k-point transforms (up to **91×** at p99) in apples-to-apples benchmarks, with native versioned snapshot isolation and calibration hot-reload.
 
 Pure-Rust, zero-allocation, time-indexed SE(3) transform tree for the Dora robotics ecosystem.
 
@@ -250,6 +256,27 @@ Apples-to-apples in-memory benchmark on **Intel Core i7-8550U (Ubuntu 22.04 x86_
 | 1-hop (`arm_base -> ee_link`) | 26.82 µs / 63.07 µs | **0.64 µs** / **0.69 µs** | 3.11 µs / 7.09 µs | **41.6×** mean (**91×** p99) |
 | 6-hop (`map -> wrist_d405_optical`) | 30.46 µs / 69.47 µs | **1.17 µs** / **1.33 µs** | 3.90 µs / 10.18 µs | **26.1×** mean (**52×** p99) |
 | 100k NumPy `(N, 3)` points | 4.32 ms / 5.72 ms *(NumPy `pts @ R.T + t`)* | **0.27 ms** / **0.93 ms** *(p50 **0.22 ms**, `inplace=True`)* | — | **16.1×** mean (**19.4×** p50) |
+
+## Prebuilt Releases (Ubuntu 22.04 AMD64 & ARM64)
+
+Automated GitHub Releases (`.github/workflows/release.yml`, modeled on `dora-rs/dora`) publish prebuilt Ubuntu 22.04 (`glibc >= 2.28` / `2.35`) artifacts for both `x86_64` (AMD64) and `aarch64` (ARM64) on every version tag:
+
+| Artifact | Target | Contents |
+| --- | --- | --- |
+| `dora-tf-zenoh-bridge-x86_64-unknown-linux-gnu.tar.gz` | Ubuntu 22.04 AMD64 | Standalone `dora-tf-zenoh-bridge` binary |
+| `dora-tf-zenoh-bridge-aarch64-unknown-linux-gnu.tar.gz` | Ubuntu 22.04 ARM64 | Standalone `dora-tf-zenoh-bridge` binary |
+| `dora-pose-tree-c-cpp-x86_64-unknown-linux-gnu.tar.gz` | Ubuntu 22.04 AMD64 | `libdora_pose_tree_c.{a,so}`, C11/C++17/Eigen headers, `pkg-config` `.pc` |
+| `dora-pose-tree-c-cpp-aarch64-unknown-linux-gnu.tar.gz` | Ubuntu 22.04 ARM64 | `libdora_pose_tree_c.{a,so}`, C11/C++17/Eigen headers, `pkg-config` `.pc` |
+| `dora_pose_tree-*-cp310-abi3-manylinux_2_28_x86_64.whl` | Linux AMD64 (Python `>= 3.10`) | PyO3 `abi3-py310` wheel |
+| `dora_pose_tree-*-cp310-abi3-manylinux_2_28_aarch64.whl` | Linux ARM64 (Python `>= 3.10`) | PyO3 `abi3-py310` wheel |
+| `dora_pose_tree-*.tar.gz` | Any | Python source distribution (`sdist`) |
+| `SHA256SUMS.txt` | All | SHA-256 checksums for every release asset |
+
+### Release Cadence (`pre-release` → `release`)
+
+- **Pre-release tags** (`vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N`, `vX.Y.Z-rc.N`): automatically marked as GitHub **Pre-release** (`make_latest: false`) for hardware validation on AMD64 workstations and ARM64 edge boards.
+- **Stable tags** (`vX.Y.Z`): automatically promoted to GitHub **Latest Release** (`prerelease: false`).
+- Single source of truth: `[workspace.package].version` in `Cargo.toml` drives all Rust crates, C/C++ packages, and Python wheels (`pyproject.toml` uses `dynamic = ["version"]`), enforced by the `check-version` CI gate before building.
 
 ## Verification Suite
 
