@@ -69,7 +69,7 @@ int main() {
     }
 
     std::vector<double> pts = {1.0, 2.0, 3.0, -0.5, 0.25, 4.0};
-    tree.transform_points(map, base, 1'010'000'000, pts.data(), 2);
+    tree.transform_points_f64(map, base, 1'010'000'000, pts.data(), 2);
     if (std::fabs(pts[0] - 2.0) > 1e-9 || std::fabs(pts[3] - 0.5) > 1e-9) {
         std::fprintf(stderr, "unexpected transformed points: %f, %f\n", pts[0], pts[3]);
         return 2;
@@ -248,13 +248,13 @@ def find_python310_with_numpy() -> Tuple[Optional[str], bool]:
                     cand,
                     "-c",
                     (
-                        "import sys; "
-                        "assert sys.version_info >= (3, 10); "
+                        "import sys\n"
+                        "assert sys.version_info >= (3, 10)\n"
                         "try:\n"
-                        " import numpy\n"
-                        " print('OK_NUMPY', numpy.__version__)\n"
+                        "    import numpy\n"
+                        "    print('OK_NUMPY', numpy.__version__)\n"
                         "except Exception:\n"
-                        " print('OK_NO_NUMPY')"
+                        "    print('OK_NO_NUMPY')\n"
                     ),
                 ],
                 text=True,
