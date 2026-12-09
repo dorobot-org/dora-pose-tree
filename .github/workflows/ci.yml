@@ -88,6 +88,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install --upgrade pip maturin numpy pytest
-          maturin develop --manifest-path crates/dora-pose-tree-py/Cargo.toml
-          pytest crates/dora-pose-tree-py/tests/test_pose_tree.py -v
+          PY_VENV="${RUNNER_TEMP}/py-venv"
+          python -m venv "$PY_VENV"
+          "$PY_VENV/bin/python" -m pip install --upgrade pip maturin numpy pytest
+          env -u CONDA_PREFIX VIRTUAL_ENV="$PY_VENV" \
+            "$PY_VENV/bin/maturin" develop --manifest-path crates/dora-pose-tree-py/Cargo.toml
+          "$PY_VENV/bin/pytest" crates/dora-pose-tree-py/tests/test_pose_tree.py -v
