@@ -198,15 +198,15 @@ fn test_rust_golden_parity_with_c_abi() {
             -0.2548078098548239,
             0.6745376007084819,
         ];
-        for i in 0..3 {
+        for (actual, expected) in rust_pose.translation.iter().zip(expected_t) {
             assert!(
-                (rust_pose.translation[i] - expected_t[i]).abs() <= 1e-12,
+                (actual - expected).abs() <= 1e-12,
                 "actual rust pose = {rust_pose:?}"
             );
         }
-        for i in 0..4 {
+        for (actual, expected) in rust_pose.rotation.iter().zip(expected_q) {
             assert!(
-                (rust_pose.rotation[i] - expected_q[i]).abs() <= 1e-12,
+                (actual - expected).abs() <= 1e-12,
                 "actual rust pose = {rust_pose:?}"
             );
         }

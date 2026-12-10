@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Cross-process Dora wire buffer helpers and optional Zenoh 1.x TF replicator for dora-pose-tree"
 
 [lib]
@@ -22,8 +26,8 @@ required-features = ["zenoh"]
 bench = false
 
 [dependencies]
-dora-pose-tree = { path = "../dora-pose-tree", default-features = false }
-dora-pose-tree-wire = { path = "../dora-pose-tree-wire" }
+dora-pose-tree = { workspace = true }
+dora-pose-tree-wire = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal"], optional = true }
 zenoh = { version = "1", optional = true }
 zenoh-ext = { version = "1", features = ["unstable"], optional = true }

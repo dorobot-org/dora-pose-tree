@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "C11 ABI and C++17 RAII bindings for dora-pose-tree"
 build = "build.rs"
 
@@ -15,8 +19,8 @@ bench = false
 
 [dependencies]
 bytemuck = { workspace = true }
-dora-pose-tree = { path = "../dora-pose-tree" }
-dora-pose-tree-wire = { path = "../dora-pose-tree-wire" }
+dora-pose-tree = { workspace = true, features = ["yaml"] }
+dora-pose-tree-wire = { workspace = true }
 
 [build-dependencies]
 cbindgen = { version = "0.29", default-features = false }

@@ -15,7 +15,13 @@ edition = "2021"
 rust-version = "1.85"
 license = "Apache-2.0"
 repository = "https://github.com/dorobot-org/dora-pose-tree"
+homepage = "https://github.com/dorobot-org/dora-pose-tree"
+readme = "README.md"
+keywords = ["robotics", "tf2", "se3", "transform", "dora"]
+categories = ["science::robotics", "mathematics"]
 
 [workspace.dependencies]
 bytemuck = { version = "1", features = ["derive"] }
 parking_lot = "0.12"
+dora-pose-tree = { version = "0.1.0", path = "crates/dora-pose-tree", default-features = false }
+dora-pose-tree-wire = { version = "0.1.0", path = "crates/dora-pose-tree-wire" }

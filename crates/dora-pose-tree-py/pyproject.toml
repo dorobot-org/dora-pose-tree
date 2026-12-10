@@ -6,9 +6,31 @@ build-backend = "maturin"
 name = "dora-pose-tree"
 dynamic = ["version"]
 description = "Zero-allocation time-indexed SE(3) transform tree for the Dora robotics ecosystem"
+readme = "../../README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 dependencies = ["numpy>=1.24"]
+keywords = ["robotics", "tf2", "se3", "transform", "dora"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering",
+]
+
+[project.urls]
+Homepage = "https://github.com/dorobot-org/dora-pose-tree"
+Repository = "https://github.com/dorobot-org/dora-pose-tree"
+Issues = "https://github.com/dorobot-org/dora-pose-tree/issues"
 
 [tool.maturin]
 module-name = "dora_pose_tree"

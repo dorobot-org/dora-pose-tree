@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -103,6 +103,7 @@ jobs:
           mkdir -p "artifacts/${PKG}"
           cp "target/${{ matrix.target }}/release/dora-tf-zenoh-bridge" "artifacts/${PKG}/dora-tf-zenoh-bridge"
           cp LICENSE "artifacts/${PKG}/LICENSE"
+          cp NOTICE "artifacts/${PKG}/NOTICE"
           tar czf "artifacts/${PKG}.tar.gz" -C artifacts "${PKG}"
       - uses: actions/upload-artifact@v7
         with:
@@ -187,6 +188,7 @@ jobs:
           cp crates/dora-pose-tree-c/include/dora_pose_tree.hpp "artifacts/${PKG}/include/"
           cp crates/dora-pose-tree-c/include/dora_pose_tree_eigen.hpp "artifacts/${PKG}/include/"
           cp LICENSE "artifacts/${PKG}/LICENSE"
+          cp NOTICE "artifacts/${PKG}/NOTICE"
           cat > "artifacts/${PKG}/lib/pkgconfig/dora-pose-tree.pc" <<EOF
           prefix=/usr/local
           exec_prefix=\${prefix}
@@ -263,6 +265,8 @@ jobs:
     name: Create GitHub Release
     needs: [check-version, dist-bridge, c-cpp-libraries, wheels, sdist]
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -281,7 +285,7 @@ jobs:
         id: cliff
         with:
           config: cliff.toml
-          args: --latest --strip header
+          args: ${{ needs.check-version.outputs.is_prerelease == 'true' && '--latest --strip header' || '--latest --strip header --ignore-tags "^v[0-9]+\.[0-9]+\.[0-9]+-"' }}
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:

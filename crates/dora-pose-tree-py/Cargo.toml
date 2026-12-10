@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "PyO3 abi3-py310 Python bindings with zero-copy NumPy and wire buffer support for dora-pose-tree"
 
 [lib]
@@ -18,8 +22,8 @@ extension-module = ["pyo3/extension-module"]
 
 [dependencies]
 bytemuck = { workspace = true }
-dora-pose-tree = { path = "../dora-pose-tree" }
-dora-pose-tree-wire = { path = "../dora-pose-tree-wire" }
+dora-pose-tree = { workspace = true, features = ["yaml"] }
+dora-pose-tree-wire = { workspace = true }
 numpy = "0.30"
 pyo3 = { version = "0.30", features = ["abi3-py310"] }
 

@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Pure-Rust zero-allocation time-indexed SE(3) transform tree for the Dora robotics ecosystem"
 
 [lib]
