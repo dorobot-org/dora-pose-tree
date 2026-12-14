@@ -38,6 +38,7 @@ REQUIRED_EXACT_ASSETS = (
 REQUIRED_WHEEL_PATTERNS = (
     r"^dora_pose_tree-{pep440}-cp310-abi3-manylinux_[\d_]+_x86_64\.whl$",
     r"^dora_pose_tree-{pep440}-cp310-abi3-manylinux_[\d_]+_aarch64\.whl$",
+    r"^dora_pose_tree-{pep440}-cp310-abi3-macosx_[\d_]+_arm64\.whl$",
 )
 
 
