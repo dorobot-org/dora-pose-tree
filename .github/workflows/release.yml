@@ -218,7 +218,7 @@ jobs:
         include:
           - { label: linux-x86_64, os: ubuntu-22.04, target: x86_64, manylinux: manylinux_2_28, extra_args: "--zig", smoke: true }
           - { label: linux-aarch64, os: ubuntu-22.04, target: aarch64, manylinux: manylinux_2_28, extra_args: "--zig", smoke: false }
-          - { label: macos-arm64, os: macos-14, target: aarch64-apple-darwin, manylinux: "", extra_args: "", smoke: true }
+          - { label: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, manylinux: "", extra_args: "", smoke: true }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
