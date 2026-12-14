@@ -1,4 +1,4 @@
-name: Release (Linux glibc 2.28+ AMD64 & ARM64)
+name: Release (Linux AMD64/ARM64, macOS ARM64 & PyPI)
 
 on:
   push:
@@ -207,31 +207,43 @@ jobs:
           name: c-cpp-sdk-${{ matrix.target }}
           path: artifacts/dora-pose-tree-c-cpp-*.tar.gz
 
-  # ── 3. Build Python abi3-py310 wheels (manylinux_2_28 AMD64/ARM64) & sdist
+  # ── 3. Build Python abi3-py310 wheels (Linux AMD64/ARM64, macOS ARM64) & sdist
   wheels:
-    name: Build Python wheel (${{ matrix.arch }})
+    name: Build Python wheel (${{ matrix.label }})
     needs: check-version
-    runs-on: ubuntu-22.04
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, aarch64]
+        include:
+          - { label: linux-x86_64, os: ubuntu-22.04, target: x86_64, manylinux: manylinux_2_28, extra_args: "--zig", smoke: true }
+          - { label: linux-aarch64, os: ubuntu-22.04, target: aarch64, manylinux: manylinux_2_28, extra_args: "--zig", smoke: false }
+          - { label: macos-arm64, os: macos-14, target: aarch64-apple-darwin, manylinux: "", extra_args: "", smoke: true }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build manylinux_2_28 abi3-py310 wheel
+      - name: Build Linux manylinux_2_28 abi3-py310 wheel
+        if: matrix.manylinux != ''
         uses: PyO3/maturin-action@v1
         with:
-          target: ${{ matrix.arch }}
-          manylinux: manylinux_2_28
-          args: --release --out dist --zig
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --out dist ${{ matrix.extra_args }}
           sccache: "false"
           working-directory: crates/dora-pose-tree-py
-      - name: Smoke-test x86_64 wheel with pytest
-        if: matrix.arch == 'x86_64'
+      - name: Build macOS abi3-py310 wheel
+        if: matrix.manylinux == ''
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --out dist
+          sccache: "false"
+          working-directory: crates/dora-pose-tree-py
+      - name: Smoke-test native wheel with pytest
+        if: matrix.smoke
         run: |
           set -euo pipefail
           python -m venv "${RUNNER_TEMP}/wheel-test"
@@ -240,21 +252,37 @@ jobs:
           "${RUNNER_TEMP}/wheel-test/bin/pytest" crates/dora-pose-tree-py/tests/test_pose_tree.py -v
       - uses: actions/upload-artifact@v7
         with:
-          name: python-wheel-${{ matrix.arch }}
+          name: python-wheel-${{ matrix.label }}
           path: crates/dora-pose-tree-py/dist/*.whl
 
   sdist:
-    name: Build Python sdist
+    name: Build & verify Python sdist
     needs: check-version
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify bundled LICENSE and NOTICE match root
+        run: |
+          cmp LICENSE crates/dora-pose-tree-py/LICENSE
+          cmp NOTICE crates/dora-pose-tree-py/NOTICE
       - name: Build sdist
         uses: PyO3/maturin-action@v1
         with:
           command: sdist
           args: --out dist
           working-directory: crates/dora-pose-tree-py
+      - name: Smoke-test sdist build and twine metadata check
+        run: |
+          set -euo pipefail
+          python -m venv "${RUNNER_TEMP}/sdist-test"
+          "${RUNNER_TEMP}/sdist-test/bin/python" -m pip install --upgrade pip "twine>=6.1" pytest
+          "${RUNNER_TEMP}/sdist-test/bin/twine" check --strict crates/dora-pose-tree-py/dist/*.tar.gz
+          "${RUNNER_TEMP}/sdist-test/bin/python" -m pip install --no-binary dora-pose-tree crates/dora-pose-tree-py/dist/*.tar.gz
+          "${RUNNER_TEMP}/sdist-test/bin/pytest" crates/dora-pose-tree-py/tests/test_pose_tree.py -v
       - uses: actions/upload-artifact@v7
         with:
           name: python-sdist
@@ -296,7 +324,7 @@ jobs:
           make_latest: ${{ needs.check-version.outputs.is_prerelease == 'true' && 'false' || 'true' }}
           files: release-assets/*
 
-  # ── 5. Fail loudly if any expected AMD64/ARM64 asset is absent ────────────
+  # ── 5. Fail loudly if any expected AMD64/ARM64/macOS asset is absent ──────
   verify-release:
     name: Verify release completeness
     needs: [check-version, github-release]
@@ -313,3 +341,32 @@ jobs:
           python3 scripts/release/verify-release.py \
             --version "${{ needs.check-version.outputs.version }}" \
             --repo "$GITHUB_REPOSITORY"
+
+  # ── 6. Publish stable Python wheels & sdist to PyPI via OIDC Trusted Publishing
+  publish-pypi:
+    name: Publish to PyPI
+    needs: [check-version, wheels, sdist, verify-release]
+    if: needs.check-version.outputs.is_prerelease == 'false'
+    runs-on: ubuntu-22.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/dora-pose-tree
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: python-*
+          merge-multiple: true
+          path: pypi-dist/
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Verify PyPI distributions with twine check --strict
+        run: |
+          python -m pip install --upgrade "twine>=6.1"
+          twine check --strict pypi-dist/*
+      - name: Publish Python distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: pypi-dist/

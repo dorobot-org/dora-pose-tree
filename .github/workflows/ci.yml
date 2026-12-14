@@ -31,6 +31,10 @@ jobs:
           cargo clippy -p tracer-b601-example --features zenoh --all-targets -- -D warnings
       - name: Clippy Python extension module
         run: cargo clippy --manifest-path crates/dora-pose-tree-py/Cargo.toml --features extension-module -- -D warnings
+      - name: Verify Python package license files match root
+        run: |
+          cmp LICENSE crates/dora-pose-tree-py/LICENSE
+          cmp NOTICE crates/dora-pose-tree-py/NOTICE
       - name: Test core without YAML feature
         run: cargo test -p dora-pose-tree --no-default-features
 
